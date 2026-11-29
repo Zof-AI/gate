@@ -61,7 +61,7 @@ describe("action inputs", () => {
     expect(summary).toContain("`prod-eu`");
     expect(summary).toContain("[Open in Zof](https://console.example.com/releases/pr/chg-1)");
     expect(r.out.files[OUTPUT]).toBe(
-      "result=pass\nexit-code=0\nconsole-url=https://console.example.com/releases/pr/chg-1\n",
+      "result=pass\nexit-code=0\nenforcement=enforce\nconsole-url=https://console.example.com/releases/pr/chg-1\n",
     );
   });
 
@@ -75,6 +75,20 @@ describe("action inputs", () => {
     expect(r.out.stdout).toContain(
       "::error title=Zof gate::Blocked: Zof did not allow this deploy. See the job summary.",
     );
+  });
+
+  it("observe mode: a would-be block exits 0 with a warning, the reasons and result=fail", async () => {
+    const r = await run(RUNNER, 201, fixture("release-gate-answer-fail-observe"));
+    expect(r.exit).toBe(Exit.Pass);
+    const summary = r.out.files[SUMMARY] ?? "";
+    expect(summary).toContain("## Zof would block this deploy (observe mode)");
+    expect(summary).not.toContain("passed");
+    expect(summary).toContain("- A required check failed.");
+    expect(r.out.stdout).toContain(
+      "::warning title=Zof gate::Observe mode: Zof would block this deploy. It went on. See the job summary.",
+    );
+    expect(r.out.stdout.some((l) => l.startsWith("::error"))).toBe(false);
+    expect(r.out.files[OUTPUT]).toMatch(/^result=fail\nexit-code=0\nenforcement=observe\n/);
   });
 
   it("the summary caps reasons at 10 with their codes, then counts the rest", async () => {

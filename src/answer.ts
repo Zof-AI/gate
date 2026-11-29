@@ -1,6 +1,7 @@
 import {
   BASES,
   type Basis,
+  type Enforcement,
   GATE_ID_PATTERN,
   GATE_RESULTS,
   GATE_STATES,
@@ -77,6 +78,11 @@ function failure(obj: Json): GateFailure | null {
   return { code: str(value, "code"), message: str(value, "message") };
 }
 
+// Only an exact `observe` relaxes the exit; anything else, or nothing, is the blocking gate.
+function enforcementOf(value: unknown): Enforcement {
+  return value === "observe" ? "observe" : "enforce";
+}
+
 function answerFrom(raw: unknown): GateAnswer {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -112,6 +118,7 @@ function answerFrom(raw: unknown): GateAnswer {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    enforcement: enforcementOf(raw.enforcement),
     state,
     result,
     basis: basisRaw as Basis | null,
@@ -182,5 +189,6 @@ export function parseError(raw: unknown): GateError | null {
   if (!isObject(raw)) return null;
   const { code, detail } = raw;
   if (typeof code !== "string" || typeof detail !== "string") return null;
-  return { code, detail };
+  const enforcement = raw.enforcement === undefined ? null : enforcementOf(raw.enforcement);
+  return { code, detail, enforcement };
 }

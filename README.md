@@ -4,8 +4,8 @@
 decision: one step and one secret ask Zof whether this commit may go to this environment, and the
 job passes or fails on the answer.
 
-The current version is `1.0.2`: npm `@zof-ai/gate@1.0.2`, Action tags `v1.0.2`/`v1`, and image
-tags `1.0.2`/`1.0`/`1`. See [RELEASE.md](RELEASE.md) for how releases are made.
+The current version is `1.1.0`: npm `@zof-ai/gate@1.1.0`, Action tags `v1.1.0`/`v1`, and image
+tags `1.1.0`/`1.1`/`1`. See [RELEASE.md](RELEASE.md) for how releases are made.
 
 ## Embedding the command
 
@@ -33,8 +33,8 @@ add `api-url: https://<your Control Plane>` (or set `ZOF_API_URL`); it must be h
 The step fails the job unless Zof allows this commit to this environment, and writes the verdict,
 reasons and console link to the job summary. Optional inputs: `api-url` (see above), `max-wait`
 (minutes, 1-60, default 10) and `break-glass` (a reason; needs `ZOF_BREAK_GLASS_TOKEN`). Outputs:
-`result` (`pass`, `fail` or `error`), `exit-code` and `console-url`. For the strictest pinning, use
-a release tag's full commit SHA instead of `@v1`.
+`result` (`pass`, `fail` or `error`), `exit-code`, `enforcement` (`observe` or `enforce`) and
+`console-url`. For the strictest pinning, use a release tag's full commit SHA instead of `@v1`.
 
 ## GitLab CI
 
@@ -82,6 +82,14 @@ npm audit signatures   # in a project that installs @zof-ai/gate
 
 The npm package is published with provenance through npm trusted publishing; no npm token exists.
 
+## Observe mode
+
+Each company's gate starts in observe mode, and a company admin turns on blocking in Zof. In
+observe mode the step prints Zof's answer, for example "Zof would block this deploy (observe
+mode). The deploy goes on.", with the reasons and the console link, then exits 0; the job summary
+says the same and the `enforcement` output is `observe`. A token problem still fails the step. A
+version before 1.1.0 ignores the mode and blocks.
+
 ## Exit codes
 
 | Code | Meaning                                                           |
@@ -92,7 +100,7 @@ The npm package is published with provenance through npm trusted publishing; no 
 | 3    | Zof unavailable (never a pass)                                    |
 | 4    | Token problem                                                     |
 
-There is no fail-open mode: anything other than a valid pass fails the job.
+With blocking on there is no fail-open mode: anything other than a valid pass fails the job.
 
 ## Docs
 

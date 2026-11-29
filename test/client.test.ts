@@ -273,3 +273,69 @@ describe("Retry-After parsing", () => {
     expect(retryAfterMs(null, START)).toBeNull();
   });
 });
+
+describe("observe mode (gate.v1 1.4)", () => {
+  const observe = (body: Record<string, unknown>) => ({ ...body, enforcement: "observe" });
+
+  it("a final fail exits 0 and says Zof would block, never that it passed", async () => {
+    const { exit, out } = await run([
+      { status: 201, body: fixture("release-gate-answer-fail-observe") },
+    ]);
+    expect(exit).toBe(Exit.Pass);
+    const log = out.all();
+    expect(log).toContain("Zof would block this deploy (observe mode). The deploy goes on.");
+    expect(log).toContain("A required check failed.");
+    expect(log).not.toMatch(/Passed|^Blocked/m);
+  });
+
+  it("a timeout while waiting exits 0 and says what it waited for", async () => {
+    const { exit, out } = await run(
+      [{ status: 202, body: observe(waiting()) }],
+      [...FIXTURE_ARGS, "--max-wait", "1"],
+    );
+    expect(exit).toBe(Exit.Pass);
+    expect(out.all()).toContain("Zof would block this deploy (observe mode).");
+  });
+
+  it("a refusal naming observe exits 0; the same refusal under enforce keeps its exit", async () => {
+    const refusal = { code: "commit_unknown", detail: "No change." };
+    const observed = await run([{ status: 409, body: { ...refusal, enforcement: "observe" } }]);
+    expect(observed.exit).toBe(Exit.Pass);
+    expect(observed.out.all()).toContain("commit_unknown: No change.");
+    const enforced = await run([{ status: 409, body: { ...refusal, enforcement: "enforce" } }]);
+    expect(enforced.exit).toBe(Exit.Blocked);
+  });
+
+  it("a token refusal still fails, even if it claims observe", async () => {
+    const { exit } = await run([
+      { status: 403, body: { code: "gate_not_enabled", detail: "Off.", enforcement: "observe" } },
+    ]);
+    expect(exit).toBe(Exit.Token);
+  });
+
+  it("an outage after an observe answer exits 0; one before any answer is exit 3", async () => {
+    const later = await run([
+      { status: 202, body: observe(farWaiting()) },
+      { status: 503, body: { code: "unavailable", detail: "x" } },
+    ]);
+    expect(later.exit).toBe(Exit.Pass);
+    const first = await run([{ status: 503, body: { code: "unavailable", detail: "x" } }]);
+    expect(first.exit).toBe(Exit.Unavailable);
+  });
+
+  it("an answer without enforcement, or with an unknown one, blocks as before", async () => {
+    const { enforcement: _e, ...older } = fixture("release-gate-answer-fail");
+    expect((await run([{ status: 201, body: older }])).exit).toBe(Exit.Blocked);
+    const odd = { ...fixture("release-gate-answer-fail"), enforcement: "audit" };
+    expect((await run([{ status: 201, body: odd }])).exit).toBe(Exit.Blocked);
+  });
+
+  it("an observe pass passes and notes the mode", async () => {
+    const { exit, out } = await run([
+      { status: 201, body: observe(fixture("release-gate-answer-pass")) },
+    ]);
+    expect(exit).toBe(Exit.Pass);
+    expect(out.all()).toContain("Passed: the deploy decision is ALLOW.");
+    expect(out.all()).toContain("Observe mode: Zof reports and never blocks.");
+  });
+});

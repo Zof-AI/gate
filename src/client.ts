@@ -1,9 +1,11 @@
 import { mismatch, parseAnswer, parseError } from "./answer.js";
 import {
   BREAK_GLASS_REASON_MAX,
+  type Enforcement,
   type GateAnswer,
   type GateRequest,
   LONG_POLL_MAX_SECONDS,
+  TOKEN_ERROR_CODES,
 } from "./contract.js";
 import { dispositionFor, Exit, type ExitCode } from "./exit.js";
 import { timedOutMessage } from "./render.js";
@@ -53,6 +55,11 @@ export interface GateOutcome {
   answer: GateAnswer | null;
   /** Why it ended, in plain words, for the log. */
   message: string;
+  /**
+   * Observe mode: what the exit would have been had the company's gate been blocking. The exit is
+   * then 0, so Zof never stops the deploy. Null when the gate blocks or the mode isn't known.
+   */
+  wouldExit?: ExitCode | null;
 }
 
 export interface Progress {
@@ -98,6 +105,9 @@ export function exitForAnswer(answer: GateAnswer): ExitCode {
 export class GateClient {
   private readonly deadline: number;
   private gateId: string | null = null;
+  // The mode the Control Plane named for this call, from an answer or a refusal; null until then.
+  private enforcement: Enforcement | null = null;
+  private tokenRefused = false;
 
   constructor(
     private readonly call: GateCall,
@@ -108,6 +118,18 @@ export class GateClient {
   }
 
   async run(): Promise<GateOutcome> {
+    return this.observed(await this.decide());
+  }
+
+  /** In observe mode any outcome but a token refusal lets the deploy go on, saying what Zof would do. */
+  private observed(outcome: GateOutcome): GateOutcome {
+    if (this.enforcement !== "observe" || this.tokenRefused || outcome.exit === Exit.Pass) {
+      return { ...outcome, wouldExit: null };
+    }
+    return { ...outcome, exit: Exit.Pass, wouldExit: outcome.exit };
+  }
+
+  private async decide(): Promise<GateOutcome> {
     const { request } = this.call;
     if (
       request.break_glass_reason !== null &&
@@ -239,10 +261,16 @@ export class GateClient {
       const wrong = mismatch(result.value, this.call.request, this.gateId);
       if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
       this.gateId = result.value.gate_id;
+      this.enforcement = result.value.enforcement;
       return { kind: "answer", answer: result.value, retryAfterMs: retryAfter };
     }
 
     const error = parsed ? parseError(json) : null;
+    if (error !== null && (TOKEN_ERROR_CODES as readonly string[]).includes(error.code)) {
+      this.tokenRefused = true;
+    } else if (error?.enforcement) {
+      this.enforcement = error.enforcement;
+    }
     const disposition = dispositionFor(status, error?.code ?? null);
     if (disposition.kind === "retry") {
       const why = error === null ? `HTTP ${status}` : `${error.code} (HTTP ${status})`;

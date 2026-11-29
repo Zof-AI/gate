@@ -245,6 +245,13 @@ var SCHEMA_VERSION = 1;
 var GATE_STATES = ["waiting", "final"];
 var GATE_RESULTS = ["waiting", "pass", "fail"];
 var BASES = ["decision", "baseline", "break_glass"];
+var TOKEN_ERROR_CODES = [
+  "unauthorized",
+  "token_expired",
+  "insufficient_scope",
+  "gate_not_enabled",
+  "company_unbound"
+];
 var REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 var COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 var ENVIRONMENT_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
@@ -310,6 +317,9 @@ function failure(obj) {
   if (!isObject(value)) throw new Invalid("failure is not an object");
   return { code: str(value, "code"), message: str(value, "message") };
 }
+function enforcementOf(value) {
+  return value === "observe" ? "observe" : "enforce";
+}
 function answerFrom(raw) {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -343,6 +353,7 @@ function answerFrom(raw) {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    enforcement: enforcementOf(raw.enforcement),
     state,
     result,
     basis: basisRaw,
@@ -398,7 +409,8 @@ function parseError(raw) {
   if (!isObject(raw)) return null;
   const { code, detail } = raw;
   if (typeof code !== "string" || typeof detail !== "string") return null;
-  return { code, detail };
+  const enforcement = raw.enforcement === void 0 ? null : enforcementOf(raw.enforcement);
+  return { code, detail, enforcement };
 }
 
 // src/exit.ts
@@ -477,6 +489,21 @@ function waitingLines(answer) {
   const head = WAITING[answer.waiting_for ?? ""] ?? "Waiting";
   const lines = [`${head} · until ${answer.wait_until}`, ...reasonLines(answer)];
   if (answer.approve_url !== null) lines.push(`Approve: ${answer.approve_url}`);
+  return lines;
+}
+var OBSERVE_HEADLINE = "Zof would block this deploy (observe mode). The deploy goes on.";
+var OBSERVE_NOTE = "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.";
+function observedLines(answer, message) {
+  const lines = [OBSERVE_HEADLINE];
+  if (answer !== null && answer.state === "final") {
+    const verdict = answer.verdict === null ? "" : ` The deploy decision is ${answer.verdict.toUpperCase()}.`;
+    lines.push(`${answer.failure?.message ?? "Zof did not allow this deploy."}${verdict}`);
+    lines.push(...reasonLines(answer));
+  } else {
+    lines.push(message);
+  }
+  if (answer?.console_url) lines.push(`See ${answer.console_url}`);
+  lines.push(OBSERVE_NOTE);
   return lines;
 }
 function finalLines(answer, passed) {
@@ -614,7 +641,20 @@ var GateClient = class {
   progress;
   deadline;
   gateId = null;
+  // The mode the Control Plane named for this call, from an answer or a refusal; null until then.
+  enforcement = null;
+  tokenRefused = false;
   async run() {
+    return this.observed(await this.decide());
+  }
+  /** In observe mode any outcome but a token refusal lets the deploy go on, saying what Zof would do. */
+  observed(outcome) {
+    if (this.enforcement !== "observe" || this.tokenRefused || outcome.exit === Exit.Pass) {
+      return { ...outcome, wouldExit: null };
+    }
+    return { ...outcome, exit: Exit.Pass, wouldExit: outcome.exit };
+  }
+  async decide() {
     const { request } = this.call;
     if (request.break_glass_reason !== null && (this.call.breakGlassToken === null || request.break_glass_reason.length > BREAK_GLASS_REASON_MAX)) {
       return {
@@ -723,9 +763,15 @@ var GateClient = class {
       const wrong = mismatch(result.value, this.call.request, this.gateId);
       if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
       this.gateId = result.value.gate_id;
+      this.enforcement = result.value.enforcement;
       return { kind: "answer", answer: result.value, retryAfterMs: retryAfter };
     }
     const error = parsed ? parseError(json) : null;
+    if (error !== null && TOKEN_ERROR_CODES.includes(error.code)) {
+      this.tokenRefused = true;
+    } else if (error?.enforcement) {
+      this.enforcement = error.enforcement;
+    }
     const disposition = dispositionFor(status, error?.code ?? null);
     if (disposition.kind === "retry") {
       const why = error === null ? `HTTP ${status}` : `${error.code} (HTTP ${status})`;
@@ -773,7 +819,7 @@ function createLogger(write2, secrets) {
 }
 
 // src/version.ts
-var VERSION = "1.0.2";
+var VERSION = "1.1.0";
 
 // src/cli.ts
 var DEFAULT_MAX_WAIT_MINUTES = 10;
@@ -925,8 +971,12 @@ async function main(argv, env, io, deps) {
     }
   );
   const outcome = await client.run();
-  if (outcome.answer !== null && outcome.answer.state === "final" && outcome.exit !== Exit.Unavailable) {
+  const wouldExit = outcome.wouldExit ?? null;
+  if (wouldExit !== null) {
+    log.line(observedLines(outcome.answer, outcome.message).join("\n"));
+  } else if (outcome.answer !== null && outcome.answer.state === "final" && outcome.exit !== Exit.Unavailable) {
     log.line(finalLines(outcome.answer, outcome.exit === Exit.Pass).join("\n"));
+    if (outcome.answer.enforcement === "observe") log.line(OBSERVE_NOTE);
   } else {
     log.line(outcome.exit === Exit.Blocked ? `Blocked: ${outcome.message}` : outcome.message);
     if (outcome.answer?.console_url) log.line(`See ${outcome.answer.console_url}`);
@@ -934,7 +984,7 @@ async function main(argv, env, io, deps) {
   if (json && outcome.answer !== null) {
     createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
   }
-  io.outcome?.({ exit: outcome.exit, request: built.request, answer: outcome.answer });
+  io.outcome?.({ exit: outcome.exit, request: built.request, answer: outcome.answer, wouldExit });
   return outcome.exit;
 }
 function parse(argv) {
@@ -991,8 +1041,17 @@ function input(env, name) {
 function markdown(text, secrets) {
   return redact(sanitizeLine(text), secrets).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[\\`*_[\]()|#!~{}+-]/g, "\\$&");
 }
+var OBSERVED_TITLE = "Zof would block this deploy (observe mode)";
+var OBSERVED_ANNOTATION = "Observe mode: Zof would block this deploy. It went on. See the job summary.";
 function summary(exit, result, secrets) {
-  const lines = [`## Zof gate: ${TITLE[exit]}`, ""];
+  const observed = result?.wouldExit ?? null;
+  const lines = [`## ${observed === null ? `Zof gate: ${TITLE[exit]}` : OBSERVED_TITLE}`, ""];
+  if (observed !== null) {
+    lines.push(
+      "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.",
+      ""
+    );
+  }
   if (result !== null) {
     const { request, answer } = result;
     lines.push(
@@ -1006,7 +1065,7 @@ function summary(exit, result, secrets) {
       lines.push(`| Verdict | ${markdown(answer.verdict.toUpperCase(), secrets)} |`);
     lines.push("");
     if (answer?.failure) lines.push(markdown(answer.failure.message, secrets), "");
-    if (answer !== null && exit !== Exit.Pass && answer.reasons.length > 0) {
+    if (answer !== null && (exit !== Exit.Pass || observed !== null) && answer.reasons.length > 0) {
       const shown = answer.reasons.slice(0, MAX_REASONS);
       for (const r of shown) {
         lines.push(`- ${markdown(r.message, secrets)} (${markdown(r.code, secrets)})`);
@@ -1048,12 +1107,16 @@ async function runAction(env, io, deps) {
     deps
   );
   const secrets = [token ?? "", env.ZOF_BREAK_GLASS_TOKEN ?? ""];
-  const annotation = ANNOTATION[exit];
-  if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   const report = result;
+  const observed = report?.wouldExit ?? null;
+  const annotation = ANNOTATION[exit];
+  if (observed !== null) io.stdout(`::warning title=Zof gate::${OBSERVED_ANNOTATION}`);
+  else if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   write(io, env.GITHUB_STEP_SUMMARY, summary(exit, report, secrets));
   const url = report?.answer?.console_url;
-  const outputs = [`result=${RESULT[exit]}`, `exit-code=${exit}`];
+  const outputs = [`result=${RESULT[observed ?? exit]}`, `exit-code=${exit}`];
+  const enforcement = report?.answer?.enforcement ?? (observed !== null ? "observe" : null);
+  if (enforcement !== null) outputs.push(`enforcement=${enforcement}`);
   if (url && SAFE_URL.test(url)) outputs.push(`console-url=${url}`);
   write(io, env.GITHUB_OUTPUT, `${outputs.join("\n")}
 `);

@@ -16,6 +16,7 @@ export const ANSWER_FIXTURES = [
   "release-gate-answer-pass-baseline",
   "release-gate-answer-pass-break-glass",
   "release-gate-answer-fail",
+  "release-gate-answer-fail-observe",
   "release-gate-answer-expired",
   "release-gate-answer-waiting",
 ] as const;

@@ -28,9 +28,11 @@ inputs:
     required: false
 outputs:
   result:
-    description: pass, fail or error.
+    description: Zof's answer, pass, fail or error. In observe mode a fail still exits 0.
   exit-code:
-    description: 0 pass, 1 blocked, 2 configuration, 3 Zof unavailable, 4 token.
+    description: 0 pass (and every answer in observe mode), 1 blocked, 2 configuration, 3 Zof unavailable, 4 token.
+  enforcement:
+    description: observe or enforce, the company's gate mode, when Zof answered.
   console-url:
     description: The Zof console page for this deploy, when Zof answered.
 runs:
