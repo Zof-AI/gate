@@ -3,8 +3,8 @@
   "schema_version": 1,
   "openapi_version": "1.4",
   "source_repo": "Zof-AI/control_plane",
-  "source_ref": "feat/ci-gate-observe-mode",
-  "source_commit": "c10fffc6d69bc6ea1063a03eb7740dbc5c48806f",
+  "source_ref": "origin/stg",
+  "source_commit": "a79ad243d01a3644e7f72d923045791413418cb9",
   "files": {
     "fixtures/release-gate-answer-expired.v1.json": {
       "source": "fixtures/control/release-gate-answer-expired.v1.json",
