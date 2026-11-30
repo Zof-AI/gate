@@ -85,10 +85,18 @@ The npm package is published with provenance through npm trusted publishing; no 
 ## Observe mode
 
 Each company's gate starts in observe mode, and a company admin turns on blocking in Zof. In
-observe mode the step prints Zof's answer, for example "Zof would block this deploy (observe
-mode). The deploy goes on.", with the reasons and the console link, then exits 0; the job summary
-says the same and the `enforcement` output is `observe`. A token problem still fails the step. A
-version before 1.1.0 ignores the mode and blocks.
+observe mode, Zof never blocks a deploy for its verdict, for not knowing the commit, or for a
+hiccup once it has seen the call:
+
+- a would-be block prints "Zof would block this deploy (observe mode). The deploy goes on.", with
+  the reasons and the console link;
+- a commit, repo or environment Zof doesn't know, or Zof becoming unavailable after it answered,
+  prints "Zof couldn't check this deploy (observe mode). The deploy goes on.";
+
+then the step exits 0, the job summary says the same and the `enforcement` output is `observe`.
+It still blocks a job Zof can't identify (a token, request or caller problem) and a job that
+can't reach Zof at all. The mode is taken only from an answer for this call, or from a refusal
+that names this exact request. A version before 1.1.0 ignores the mode and blocks.
 
 ## Exit codes
 

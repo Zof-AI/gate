@@ -77,6 +77,21 @@ export const TOKEN_ERROR_CODES: readonly ErrorCode[] = [
   "company_unbound",
 ];
 
+// gate.v1 1.5: "Zof doesn't know this deploy". Bound to this request, it names the mode.
+export const DEPLOY_REFUSAL_CODES: readonly string[] = [
+  "repo_not_found",
+  "commit_unknown",
+  "commit_ambiguous",
+  "unknown_environment",
+];
+// Zof can't answer right now; bound to this request, it names the mode too.
+export const UNAVAILABLE_REFUSAL_CODES: readonly string[] = [
+  "rate_limited",
+  "unavailable",
+  "policy_lagging",
+  "verification_unavailable",
+];
+
 export const REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 export const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 export const ENVIRONMENT_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
@@ -153,9 +168,19 @@ export interface GateAnswer {
   answered_at: string;
 }
 
+/** The request a refusal answers, echoed as sent (gate.v1 1.5); a guard against mix-ups. */
+export interface GateBinding {
+  repo: string | null;
+  gitlab: { base: string; project_id: number } | null;
+  commit_sha: string;
+  environment: string;
+}
+
 export interface GateError {
   code: string;
   detail: string;
   /** Set once the token's company is known (gate.v1 1.4); null otherwise. */
   enforcement: Enforcement | null;
+  /** Set with `enforcement` on a deploy-level or unavailable refusal (gate.v1 1.5). */
+  binding: GateBinding | null;
 }

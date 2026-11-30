@@ -21,6 +21,8 @@ export interface CliOutcome {
   answer: GateAnswer | null;
   /** Observe mode: the exit a blocking gate would have given; null otherwise. */
   wouldExit: ExitCode | null;
+  /** Observe mode: Zof refused to judge the deploy or couldn't be reached, after naming the mode. */
+  couldNotCheck: boolean;
 }
 
 const DEFAULT_MAX_WAIT_MINUTES = 10;
@@ -196,8 +198,9 @@ export async function main(
   const outcome = await client.run();
 
   const wouldExit = outcome.wouldExit ?? null;
+  const couldNotCheck = wouldExit !== null && outcome.couldNotCheck === true;
   if (wouldExit !== null) {
-    log.line(observedLines(outcome.answer, outcome.message).join("\n"));
+    log.line(observedLines(outcome.answer, outcome.message, couldNotCheck).join("\n"));
   } else if (
     outcome.answer !== null &&
     outcome.answer.state === "final" &&
@@ -212,7 +215,13 @@ export async function main(
   if (json && outcome.answer !== null) {
     createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
   }
-  io.outcome?.({ exit: outcome.exit, request: built.request, answer: outcome.answer, wouldExit });
+  io.outcome?.({
+    exit: outcome.exit,
+    request: built.request,
+    answer: outcome.answer,
+    wouldExit,
+    couldNotCheck,
+  });
   return outcome.exit;
 }
 

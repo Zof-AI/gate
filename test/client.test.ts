@@ -274,8 +274,12 @@ describe("Retry-After parsing", () => {
   });
 });
 
-describe("observe mode (gate.v1 1.4)", () => {
+describe("observe mode (gate.v1 1.4, 1.5)", () => {
   const observe = (body: Record<string, unknown>) => ({ ...body, enforcement: "observe" });
+  // release-gate-request.v1.json's values, exactly as the CLI sends them.
+  const COMMIT_ENV = { commit_sha: "a".repeat(40), environment: "prod-eu" };
+  const BOUND = { repo: "example-org/shop", ...COMMIT_ENV };
+  const UNCHECKED = "Zof couldn't check this deploy (observe mode). The deploy goes on.";
 
   it("a final fail exits 0 and says Zof would block, never that it passed", async () => {
     const { exit, out } = await run([
@@ -297,13 +301,80 @@ describe("observe mode (gate.v1 1.4)", () => {
     expect(out.all()).toContain("Zof would block this deploy (observe mode).");
   });
 
-  it("a refusal naming observe exits 0; the same refusal under enforce keeps its exit", async () => {
-    const refusal = { code: "commit_unknown", detail: "No change." };
+  it("a deploy-level refusal bound to this request exits 0 in observe and says so", async () => {
+    const refusal = { code: "commit_unknown", detail: "No change.", binding: BOUND };
     const observed = await run([{ status: 409, body: { ...refusal, enforcement: "observe" } }]);
     expect(observed.exit).toBe(Exit.Pass);
+    expect(observed.out.all()).toContain(UNCHECKED);
     expect(observed.out.all()).toContain("commit_unknown: No change.");
-    const enforced = await run([{ status: 409, body: { ...refusal, enforcement: "enforce" } }]);
-    expect(enforced.exit).toBe(Exit.Blocked);
+    // In enforce every deploy-level refusal blocks with its own exit.
+    for (const [status, code, expected] of [
+      [404, "repo_not_found", Exit.Usage],
+      [409, "commit_unknown", Exit.Blocked],
+      [409, "commit_ambiguous", Exit.Usage],
+      [422, "unknown_environment", Exit.Usage],
+    ] as const) {
+      const body = { code, detail: "x", binding: BOUND, enforcement: "enforce" };
+      expect((await run([{ status, body }])).exit).toBe(expected);
+    }
+  });
+
+  it("a refusal naming observe with no binding, or another request's, blocks", async () => {
+    const refusal = { code: "commit_unknown", detail: "No change.", enforcement: "observe" };
+    expect((await run([{ status: 409, body: refusal }])).exit).toBe(Exit.Blocked);
+    for (const other of [
+      { ...BOUND, commit_sha: "b".repeat(40) },
+      { ...BOUND, repo: "example-org/other" },
+      { ...BOUND, repo: "Example-Org/Shop" },
+      { ...BOUND, environment: "staging" },
+      { gitlab: { base: "https://gitlab.example.com", project_id: 42 }, ...COMMIT_ENV },
+    ]) {
+      const { exit } = await run([{ status: 409, body: { ...refusal, binding: other } }]);
+      expect(exit).toBe(Exit.Blocked);
+    }
+  });
+
+  it.each([
+    [401, "unauthorized", Exit.Token],
+    [403, "gate_not_enabled", Exit.Token],
+    [403, "environment_not_allowed", Exit.Token],
+    [409, "idempotency_conflict", Exit.Usage],
+    [422, "invalid_body", Exit.Usage],
+    [422, "idempotency_key_required", Exit.Usage],
+    [413, "payload_too_large", Exit.Usage],
+    [401, "oidc_invalid", Exit.Token],
+    [401, "oidc_replayed", Exit.Token],
+    [401, "oidc_issuer_mismatch", Exit.Token],
+    [403, "source_disabled", Exit.Token],
+    [404, "project_not_connected", Exit.Usage],
+    [409, "project_ambiguous", Exit.Usage],
+    [422, "claims_mismatch", Exit.Usage],
+  ])(
+    "an identity, auth or usage refusal (%i %s) blocks in observe, even bound",
+    async (status, code, expected) => {
+      const body = { code, detail: "x", enforcement: "observe", binding: BOUND };
+      expect((await run([{ status, body }])).exit).toBe(expected);
+      // Also after an observe answer named the mode.
+      const later = await run([
+        { status: 202, body: observe(farWaiting()) },
+        { status, body },
+      ]);
+      expect(later.exit).toBe(expected);
+    },
+  );
+
+  it("an answer for another call, commit or repo never names the mode", async () => {
+    for (const other of [
+      { commit_sha: "b".repeat(40) },
+      { repo: "example-org/other" },
+      { environment: "staging" },
+    ]) {
+      const { exit } = await run([
+        { status: 202, body: observe(farWaiting(other)) },
+        { status: 503, body: { code: "unavailable", detail: "x" } },
+      ]);
+      expect(exit).toBe(Exit.Unavailable);
+    }
   });
 
   it("a token refusal still fails, even if it claims observe", async () => {
@@ -319,6 +390,14 @@ describe("observe mode (gate.v1 1.4)", () => {
       { status: 503, body: { code: "unavailable", detail: "x" } },
     ]);
     expect(later.exit).toBe(Exit.Pass);
+    expect(later.out.all()).toContain(UNCHECKED);
+    // Losing our own call while polling is an outage too, never a usage error.
+    const lost = await run([
+      { status: 202, body: observe(farWaiting()) },
+      { status: 404, body: { code: "not_found", detail: "x" } },
+    ]);
+    expect(lost.exit).toBe(Exit.Pass);
+    expect(lost.out.all()).toContain(UNCHECKED);
     const first = await run([{ status: 503, body: { code: "unavailable", detail: "x" } }]);
     expect(first.exit).toBe(Exit.Unavailable);
   });
