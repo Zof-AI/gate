@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.2";
+export const CONTRACT_REVISION = "1.4";
 
 export const PROVIDERS = [
   "github_actions",
@@ -24,6 +24,10 @@ export type GateResult = (typeof GATE_RESULTS)[number];
 
 export const BASES = ["decision", "baseline", "break_glass"] as const;
 export type Basis = (typeof BASES)[number];
+
+// The company's gate mode (gate.v1 1.4). `observe`: Zof says what it would decide; the job passes.
+export const ENFORCEMENTS = ["observe", "enforce"] as const;
+export type Enforcement = (typeof ENFORCEMENTS)[number];
 
 export const FAILURE_CODES = [
   "denied",
@@ -63,6 +67,30 @@ export const ERROR_CODES = [
   "verification_unavailable",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
+
+// Answered before the token's company, and so its mode, is known: these never read as observed.
+export const TOKEN_ERROR_CODES: readonly ErrorCode[] = [
+  "unauthorized",
+  "token_expired",
+  "insufficient_scope",
+  "gate_not_enabled",
+  "company_unbound",
+];
+
+// gate.v1 1.5: "Zof doesn't know this deploy". Bound to this request, it names the mode.
+export const DEPLOY_REFUSAL_CODES: readonly string[] = [
+  "repo_not_found",
+  "commit_unknown",
+  "commit_ambiguous",
+  "unknown_environment",
+];
+// Zof can't answer right now; bound to this request, it names the mode too.
+export const UNAVAILABLE_REFUSAL_CODES: readonly string[] = [
+  "rate_limited",
+  "unavailable",
+  "policy_lagging",
+  "verification_unavailable",
+];
 
 export const REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 export const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
@@ -120,6 +148,8 @@ export interface GateAnswer {
   commit_sha: string;
   environment: string;
   policy_environment: string;
+  /** Absent from a Control Plane before 1.4, and then read as `enforce`. */
+  enforcement: Enforcement;
   state: GateState;
   result: GateResult;
   basis: Basis | null;
@@ -138,7 +168,19 @@ export interface GateAnswer {
   answered_at: string;
 }
 
+/** The request a refusal answers, echoed as sent (gate.v1 1.5); a guard against mix-ups. */
+export interface GateBinding {
+  repo: string | null;
+  gitlab: { base: string; project_id: number } | null;
+  commit_sha: string;
+  environment: string;
+}
+
 export interface GateError {
   code: string;
   detail: string;
+  /** Set once the token's company is known (gate.v1 1.4); null otherwise. */
+  enforcement: Enforcement | null;
+  /** Set with `enforcement` on a deploy-level or unavailable refusal (gate.v1 1.5). */
+  binding: GateBinding | null;
 }

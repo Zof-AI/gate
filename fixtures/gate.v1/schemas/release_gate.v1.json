@@ -8,6 +8,13 @@
       ],
       "type": "string"
     },
+    "Enforcement": {
+      "enum": [
+        "observe",
+        "enforce"
+      ],
+      "type": "string"
+    },
     "Environment": {
       "enum": [
         "production",
@@ -240,6 +247,10 @@
       ],
       "title": "Decision Id"
     },
+    "enforcement": {
+      "$ref": "#/$defs/Enforcement",
+      "description": "The company's gate mode when this call was made (added in gate.v1 1.4). `enforce`: the exit rule above blocks the deploy. `observe`: the answer is what Zof would decide, worded as such; a client reports it and exits 0 on any final answer. A client that doesn't read this field enforces, which is never looser."
+    },
     "environment": {
       "title": "Environment",
       "type": "string"
@@ -360,6 +371,7 @@
     "commit_sha",
     "environment",
     "policy_environment",
+    "enforcement",
     "state",
     "result",
     "basis",

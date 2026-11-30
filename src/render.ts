@@ -40,6 +40,32 @@ export function waitingLines(answer: GateAnswer): string[] {
   return lines;
 }
 
+export const OBSERVE_HEADLINE = "Zof would block this deploy (observe mode). The deploy goes on.";
+export const UNCHECKED_HEADLINE =
+  "Zof couldn't check this deploy (observe mode). The deploy goes on.";
+export const OBSERVE_NOTE =
+  "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.";
+
+/** Observe mode, short of a pass: what Zof would have done, never worded as a pass. */
+export function observedLines(
+  answer: GateAnswer | null,
+  message: string,
+  couldNotCheck = false,
+): string[] {
+  const lines = [couldNotCheck ? UNCHECKED_HEADLINE : OBSERVE_HEADLINE];
+  if (answer !== null && answer.state === "final") {
+    const verdict =
+      answer.verdict === null ? "" : ` The deploy decision is ${answer.verdict.toUpperCase()}.`;
+    lines.push(`${answer.failure?.message ?? "Zof did not allow this deploy."}${verdict}`);
+    lines.push(...reasonLines(answer));
+  } else {
+    lines.push(message);
+  }
+  if (answer?.console_url) lines.push(`See ${answer.console_url}`);
+  lines.push(OBSERVE_NOTE);
+  return lines;
+}
+
 export function finalLines(answer: GateAnswer, passed: boolean): string[] {
   const lines: string[] = [];
   if (passed) {

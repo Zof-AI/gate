@@ -4,7 +4,7 @@ import { GateClient, type GateDeps } from "./client.js";
 import type { GateAnswer, GateRequest } from "./contract.js";
 import { Exit, type ExitCode } from "./exit.js";
 import { createLogger } from "./redact.js";
-import { finalLines, headline, waitingLines } from "./render.js";
+import { finalLines, headline, OBSERVE_NOTE, observedLines, waitingLines } from "./render.js";
 import { buildRequest } from "./request.js";
 import { VERSION } from "./version.js";
 
@@ -19,6 +19,10 @@ export interface CliOutcome {
   exit: ExitCode;
   request: GateRequest;
   answer: GateAnswer | null;
+  /** Observe mode: the exit a blocking gate would have given; null otherwise. */
+  wouldExit: ExitCode | null;
+  /** Observe mode: Zof refused to judge the deploy or couldn't be reached, after naming the mode. */
+  couldNotCheck: boolean;
 }
 
 const DEFAULT_MAX_WAIT_MINUTES = 10;
@@ -193,12 +197,17 @@ export async function main(
   );
   const outcome = await client.run();
 
-  if (
+  const wouldExit = outcome.wouldExit ?? null;
+  const couldNotCheck = wouldExit !== null && outcome.couldNotCheck === true;
+  if (wouldExit !== null) {
+    log.line(observedLines(outcome.answer, outcome.message, couldNotCheck).join("\n"));
+  } else if (
     outcome.answer !== null &&
     outcome.answer.state === "final" &&
     outcome.exit !== Exit.Unavailable
   ) {
     log.line(finalLines(outcome.answer, outcome.exit === Exit.Pass).join("\n"));
+    if (outcome.answer.enforcement === "observe") log.line(OBSERVE_NOTE);
   } else {
     log.line(outcome.exit === Exit.Blocked ? `Blocked: ${outcome.message}` : outcome.message);
     if (outcome.answer?.console_url) log.line(`See ${outcome.answer.console_url}`);
@@ -206,7 +215,13 @@ export async function main(
   if (json && outcome.answer !== null) {
     createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
   }
-  io.outcome?.({ exit: outcome.exit, request: built.request, answer: outcome.answer });
+  io.outcome?.({
+    exit: outcome.exit,
+    request: built.request,
+    answer: outcome.answer,
+    wouldExit,
+    couldNotCheck,
+  });
   return outcome.exit;
 }
 

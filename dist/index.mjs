@@ -245,6 +245,18 @@ var SCHEMA_VERSION = 1;
 var GATE_STATES = ["waiting", "final"];
 var GATE_RESULTS = ["waiting", "pass", "fail"];
 var BASES = ["decision", "baseline", "break_glass"];
+var DEPLOY_REFUSAL_CODES = [
+  "repo_not_found",
+  "commit_unknown",
+  "commit_ambiguous",
+  "unknown_environment"
+];
+var UNAVAILABLE_REFUSAL_CODES = [
+  "rate_limited",
+  "unavailable",
+  "policy_lagging",
+  "verification_unavailable"
+];
 var REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 var COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 var ENVIRONMENT_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
@@ -310,6 +322,9 @@ function failure(obj) {
   if (!isObject(value)) throw new Invalid("failure is not an object");
   return { code: str(value, "code"), message: str(value, "message") };
 }
+function enforcementOf(value) {
+  return value === "observe" ? "observe" : "enforce";
+}
 function answerFrom(raw) {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -343,6 +358,7 @@ function answerFrom(raw) {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    enforcement: enforcementOf(raw.enforcement),
     state,
     result,
     basis: basisRaw,
@@ -394,11 +410,30 @@ function mismatch(answer, request, gateId) {
   if (answer.basis === "break_glass" && request.break_glass_reason === null) return "basis";
   return null;
 }
+function bindingOf(raw) {
+  if (!isObject(raw)) return null;
+  const { repo, gitlab: gitlab2, commit_sha, environment } = raw;
+  if (typeof commit_sha !== "string" || typeof environment !== "string") return null;
+  if (repo !== void 0 && typeof repo !== "string") return null;
+  let project = null;
+  if (gitlab2 !== void 0) {
+    if (!isObject(gitlab2)) return null;
+    const { base, project_id } = gitlab2;
+    if (typeof base !== "string" || typeof project_id !== "number") return null;
+    project = { base, project_id };
+  }
+  if (repo === void 0 === (project === null)) return null;
+  return { repo: repo ?? null, gitlab: project, commit_sha, environment };
+}
 function parseError(raw) {
   if (!isObject(raw)) return null;
   const { code, detail } = raw;
   if (typeof code !== "string" || typeof detail !== "string") return null;
-  return { code, detail };
+  const enforcement = raw.enforcement === void 0 ? null : enforcementOf(raw.enforcement);
+  return { code, detail, enforcement, binding: bindingOf(raw.binding) };
+}
+function bindingMatches(binding, request) {
+  return binding !== null && binding.gitlab === null && binding.repo === request.repo && binding.commit_sha === request.commit_sha && binding.environment === request.environment;
 }
 
 // src/exit.ts
@@ -477,6 +512,22 @@ function waitingLines(answer) {
   const head = WAITING[answer.waiting_for ?? ""] ?? "Waiting";
   const lines = [`${head} · until ${answer.wait_until}`, ...reasonLines(answer)];
   if (answer.approve_url !== null) lines.push(`Approve: ${answer.approve_url}`);
+  return lines;
+}
+var OBSERVE_HEADLINE = "Zof would block this deploy (observe mode). The deploy goes on.";
+var UNCHECKED_HEADLINE = "Zof couldn't check this deploy (observe mode). The deploy goes on.";
+var OBSERVE_NOTE = "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.";
+function observedLines(answer, message, couldNotCheck = false) {
+  const lines = [couldNotCheck ? UNCHECKED_HEADLINE : OBSERVE_HEADLINE];
+  if (answer !== null && answer.state === "final") {
+    const verdict = answer.verdict === null ? "" : ` The deploy decision is ${answer.verdict.toUpperCase()}.`;
+    lines.push(`${answer.failure?.message ?? "Zof did not allow this deploy."}${verdict}`);
+    lines.push(...reasonLines(answer));
+  } else {
+    lines.push(message);
+  }
+  if (answer?.console_url) lines.push(`See ${answer.console_url}`);
+  lines.push(OBSERVE_NOTE);
   return lines;
 }
 function finalLines(answer, passed) {
@@ -614,7 +665,28 @@ var GateClient = class {
   progress;
   deadline;
   gateId = null;
+  // The mode named for this call by a matching answer, or a deploy-level or unavailable refusal
+  // bound to this request (gate.v1 1.5); null until then, and never taken from any other refusal.
+  enforcement = null;
+  // Refused for who is asking or what was sent: blocks in observe too.
+  callerRefused = false;
+  // The last end came from a refusal of the deploy or from Zof being unavailable, not a verdict.
+  notChecked = false;
   async run() {
+    return this.observed(await this.decide());
+  }
+  /**
+   * In observe mode, Zof's verdict, a refusal of the deploy and an outage after the mode was named
+   * let the deploy go on; a refusal of the caller or the request never does.
+   */
+  observed(outcome) {
+    if (this.enforcement !== "observe" || this.callerRefused || outcome.exit === Exit.Pass) {
+      return { ...outcome, wouldExit: null };
+    }
+    const couldNotCheck = this.notChecked || outcome.exit === Exit.Unavailable;
+    return { ...outcome, exit: Exit.Pass, wouldExit: outcome.exit, couldNotCheck };
+  }
+  async decide() {
     const { request } = this.call;
     if (request.break_glass_reason !== null && (this.call.breakGlassToken === null || request.break_glass_reason.length > BREAK_GLASS_REASON_MAX)) {
       return {
@@ -723,9 +795,22 @@ var GateClient = class {
       const wrong = mismatch(result.value, this.call.request, this.gateId);
       if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
       this.gateId = result.value.gate_id;
+      this.enforcement = result.value.enforcement;
+      this.notChecked = false;
       return { kind: "answer", answer: result.value, retryAfterMs: retryAfter };
     }
     const error = parsed ? parseError(json) : null;
+    if (error !== null && method === "GET" && error.code === "not_found") {
+      return this.end(unavailable("Zof no longer has this gate call"));
+    }
+    const deployLevel = error !== null && DEPLOY_REFUSAL_CODES.includes(error.code);
+    const outage = error !== null && UNAVAILABLE_REFUSAL_CODES.includes(error.code);
+    if (error !== null && !deployLevel && !outage) {
+      this.callerRefused = true;
+    } else if (error?.enforcement && bindingMatches(error.binding, this.call.request)) {
+      this.enforcement = error.enforcement;
+    }
+    this.notChecked = deployLevel || outage;
     const disposition = dispositionFor(status, error?.code ?? null);
     if (disposition.kind === "retry") {
       const why = error === null ? `HTTP ${status}` : `${error.code} (HTTP ${status})`;
@@ -773,7 +858,7 @@ function createLogger(write2, secrets) {
 }
 
 // src/version.ts
-var VERSION = "1.0.2";
+var VERSION = "1.1.0";
 
 // src/cli.ts
 var DEFAULT_MAX_WAIT_MINUTES = 10;
@@ -925,8 +1010,13 @@ async function main(argv, env, io, deps) {
     }
   );
   const outcome = await client.run();
-  if (outcome.answer !== null && outcome.answer.state === "final" && outcome.exit !== Exit.Unavailable) {
+  const wouldExit = outcome.wouldExit ?? null;
+  const couldNotCheck = wouldExit !== null && outcome.couldNotCheck === true;
+  if (wouldExit !== null) {
+    log.line(observedLines(outcome.answer, outcome.message, couldNotCheck).join("\n"));
+  } else if (outcome.answer !== null && outcome.answer.state === "final" && outcome.exit !== Exit.Unavailable) {
     log.line(finalLines(outcome.answer, outcome.exit === Exit.Pass).join("\n"));
+    if (outcome.answer.enforcement === "observe") log.line(OBSERVE_NOTE);
   } else {
     log.line(outcome.exit === Exit.Blocked ? `Blocked: ${outcome.message}` : outcome.message);
     if (outcome.answer?.console_url) log.line(`See ${outcome.answer.console_url}`);
@@ -934,7 +1024,13 @@ async function main(argv, env, io, deps) {
   if (json && outcome.answer !== null) {
     createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
   }
-  io.outcome?.({ exit: outcome.exit, request: built.request, answer: outcome.answer });
+  io.outcome?.({
+    exit: outcome.exit,
+    request: built.request,
+    answer: outcome.answer,
+    wouldExit,
+    couldNotCheck
+  });
   return outcome.exit;
 }
 function parse(argv) {
@@ -991,8 +1087,20 @@ function input(env, name) {
 function markdown(text, secrets) {
   return redact(sanitizeLine(text), secrets).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[\\`*_[\]()|#!~{}+-]/g, "\\$&");
 }
+var OBSERVED_TITLE = "Zof would block this deploy (observe mode)";
+var OBSERVED_ANNOTATION = "Observe mode: Zof would block this deploy. It went on. See the job summary.";
+var UNCHECKED_TITLE = "Zof couldn't check this deploy (observe mode)";
+var UNCHECKED_ANNOTATION = "Observe mode: Zof couldn't check this deploy. It went on. See the job summary.";
 function summary(exit, result, secrets) {
-  const lines = [`## Zof gate: ${TITLE[exit]}`, ""];
+  const observed = result?.wouldExit ?? null;
+  const title = result?.couldNotCheck ? UNCHECKED_TITLE : OBSERVED_TITLE;
+  const lines = [`## ${observed === null ? `Zof gate: ${TITLE[exit]}` : title}`, ""];
+  if (observed !== null) {
+    lines.push(
+      "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.",
+      ""
+    );
+  }
   if (result !== null) {
     const { request, answer } = result;
     lines.push(
@@ -1006,7 +1114,7 @@ function summary(exit, result, secrets) {
       lines.push(`| Verdict | ${markdown(answer.verdict.toUpperCase(), secrets)} |`);
     lines.push("");
     if (answer?.failure) lines.push(markdown(answer.failure.message, secrets), "");
-    if (answer !== null && exit !== Exit.Pass && answer.reasons.length > 0) {
+    if (answer !== null && (exit !== Exit.Pass || observed !== null) && answer.reasons.length > 0) {
       const shown = answer.reasons.slice(0, MAX_REASONS);
       for (const r of shown) {
         lines.push(`- ${markdown(r.message, secrets)} (${markdown(r.code, secrets)})`);
@@ -1048,12 +1156,18 @@ async function runAction(env, io, deps) {
     deps
   );
   const secrets = [token ?? "", env.ZOF_BREAK_GLASS_TOKEN ?? ""];
-  const annotation = ANNOTATION[exit];
-  if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   const report = result;
+  const observed = report?.wouldExit ?? null;
+  const annotation = ANNOTATION[exit];
+  if (observed !== null) {
+    const note = report?.couldNotCheck ? UNCHECKED_ANNOTATION : OBSERVED_ANNOTATION;
+    io.stdout(`::warning title=Zof gate::${note}`);
+  } else if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   write(io, env.GITHUB_STEP_SUMMARY, summary(exit, report, secrets));
   const url = report?.answer?.console_url;
-  const outputs = [`result=${RESULT[exit]}`, `exit-code=${exit}`];
+  const outputs = [`result=${RESULT[observed ?? exit]}`, `exit-code=${exit}`];
+  const enforcement = report?.answer?.enforcement ?? (observed !== null ? "observe" : null);
+  if (enforcement !== null) outputs.push(`enforcement=${enforcement}`);
   if (url && SAFE_URL.test(url)) outputs.push(`console-url=${url}`);
   write(io, env.GITHUB_OUTPUT, `${outputs.join("\n")}
 `);

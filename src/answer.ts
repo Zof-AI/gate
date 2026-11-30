@@ -1,10 +1,12 @@
 import {
   BASES,
   type Basis,
+  type Enforcement,
   GATE_ID_PATTERN,
   GATE_RESULTS,
   GATE_STATES,
   type GateAnswer,
+  type GateBinding,
   type GateError,
   type GateFailure,
   type GateReason,
@@ -77,6 +79,11 @@ function failure(obj: Json): GateFailure | null {
   return { code: str(value, "code"), message: str(value, "message") };
 }
 
+// Only an exact `observe` relaxes the exit; anything else, or nothing, is the blocking gate.
+function enforcementOf(value: unknown): Enforcement {
+  return value === "observe" ? "observe" : "enforce";
+}
+
 function answerFrom(raw: unknown): GateAnswer {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -112,6 +119,7 @@ function answerFrom(raw: unknown): GateAnswer {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    enforcement: enforcementOf(raw.enforcement),
     state,
     result,
     basis: basisRaw as Basis | null,
@@ -178,9 +186,38 @@ export function mismatch(
   return null;
 }
 
+/** A binding that isn't exactly the documented shape is no binding: it can name no mode. */
+function bindingOf(raw: unknown): GateBinding | null {
+  if (!isObject(raw)) return null;
+  const { repo, gitlab, commit_sha, environment } = raw;
+  if (typeof commit_sha !== "string" || typeof environment !== "string") return null;
+  if (repo !== undefined && typeof repo !== "string") return null;
+  let project: GateBinding["gitlab"] = null;
+  if (gitlab !== undefined) {
+    if (!isObject(gitlab)) return null;
+    const { base, project_id } = gitlab;
+    if (typeof base !== "string" || typeof project_id !== "number") return null;
+    project = { base, project_id };
+  }
+  if ((repo === undefined) === (project === null)) return null;
+  return { repo: repo ?? null, gitlab: project, commit_sha, environment };
+}
+
 export function parseError(raw: unknown): GateError | null {
   if (!isObject(raw)) return null;
   const { code, detail } = raw;
   if (typeof code !== "string" || typeof detail !== "string") return null;
-  return { code, detail };
+  const enforcement = raw.enforcement === undefined ? null : enforcementOf(raw.enforcement);
+  return { code, detail, enforcement, binding: bindingOf(raw.binding) };
+}
+
+/** Byte for byte: the Control Plane echoes the request's values exactly as sent. */
+export function bindingMatches(binding: GateBinding | null, request: GateRequest): boolean {
+  return (
+    binding !== null &&
+    binding.gitlab === null &&
+    binding.repo === request.repo &&
+    binding.commit_sha === request.commit_sha &&
+    binding.environment === request.environment
+  );
 }

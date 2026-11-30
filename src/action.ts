@@ -50,8 +50,23 @@ function markdown(text: string, secrets: readonly string[]): string {
     .replace(/[\\`*_[\]()|#!~{}+-]/g, "\\$&");
 }
 
+const OBSERVED_TITLE = "Zof would block this deploy (observe mode)";
+const OBSERVED_ANNOTATION =
+  "Observe mode: Zof would block this deploy. It went on. See the job summary.";
+const UNCHECKED_TITLE = "Zof couldn't check this deploy (observe mode)";
+const UNCHECKED_ANNOTATION =
+  "Observe mode: Zof couldn't check this deploy. It went on. See the job summary.";
+
 function summary(exit: ExitCode, result: CliOutcome | null, secrets: readonly string[]): string {
-  const lines = [`## Zof gate: ${TITLE[exit]}`, ""];
+  const observed = result?.wouldExit ?? null;
+  const title = result?.couldNotCheck ? UNCHECKED_TITLE : OBSERVED_TITLE;
+  const lines = [`## ${observed === null ? `Zof gate: ${TITLE[exit]}` : title}`, ""];
+  if (observed !== null) {
+    lines.push(
+      "Observe mode: Zof reports and never blocks. An admin turns on blocking in Zof.",
+      "",
+    );
+  }
   if (result !== null) {
     const { request, answer } = result;
     lines.push(
@@ -65,7 +80,7 @@ function summary(exit: ExitCode, result: CliOutcome | null, secrets: readonly st
       lines.push(`| Verdict | ${markdown(answer.verdict.toUpperCase(), secrets)} |`);
     lines.push("");
     if (answer?.failure) lines.push(markdown(answer.failure.message, secrets), "");
-    if (answer !== null && exit !== Exit.Pass && answer.reasons.length > 0) {
+    if (answer !== null && (exit !== Exit.Pass || observed !== null) && answer.reasons.length > 0) {
       const shown = answer.reasons.slice(0, MAX_REASONS);
       for (const r of shown) {
         lines.push(`- ${markdown(r.message, secrets)} (${markdown(r.code, secrets)})`);
@@ -112,12 +127,19 @@ export async function runAction(env: Env, io: ActionIo, deps: GateDeps): Promise
   );
 
   const secrets = [token ?? "", env.ZOF_BREAK_GLASS_TOKEN ?? ""];
-  const annotation = ANNOTATION[exit];
-  if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   const report = result as CliOutcome | null;
+  const observed = report?.wouldExit ?? null;
+  const annotation = ANNOTATION[exit];
+  if (observed !== null) {
+    const note = report?.couldNotCheck ? UNCHECKED_ANNOTATION : OBSERVED_ANNOTATION;
+    io.stdout(`::warning title=Zof gate::${note}`);
+  } else if (annotation !== null) io.stdout(`::error title=Zof gate::${annotation}`);
   write(io, env.GITHUB_STEP_SUMMARY, summary(exit, report, secrets));
   const url = report?.answer?.console_url;
-  const outputs = [`result=${RESULT[exit]}`, `exit-code=${exit}`];
+  // `result` is Zof's answer; in observe mode `exit-code` is 0 whatever it is.
+  const outputs = [`result=${RESULT[observed ?? exit]}`, `exit-code=${exit}`];
+  const enforcement = report?.answer?.enforcement ?? (observed !== null ? "observe" : null);
+  if (enforcement !== null) outputs.push(`enforcement=${enforcement}`);
   if (url && SAFE_URL.test(url)) outputs.push(`console-url=${url}`);
   write(io, env.GITHUB_OUTPUT, `${outputs.join("\n")}\n`);
   return exit;

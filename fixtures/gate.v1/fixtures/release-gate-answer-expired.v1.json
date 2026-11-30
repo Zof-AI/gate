@@ -8,6 +8,7 @@
   "console_url": "https://console.example.com/releases/pr/chg-1",
   "correlation_id": "corr-1",
   "decision_id": "00000000-0000-0000-0000-000000000014",
+  "enforcement": "enforce",
   "environment": "prod-eu",
   "failure": {
     "code": "gate_expired",

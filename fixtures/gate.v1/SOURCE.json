@@ -1,34 +1,38 @@
 {
   "contract": "gate.v1",
   "schema_version": 1,
-  "openapi_version": "1.2",
+  "openapi_version": "1.4",
   "source_repo": "Zof-AI/control_plane",
   "source_ref": "origin/stg",
-  "source_commit": "f4c0f3487253ab69e4a955a9f8cc517491b1ecae",
+  "source_commit": "a79ad243d01a3644e7f72d923045791413418cb9",
   "files": {
     "fixtures/release-gate-answer-expired.v1.json": {
       "source": "fixtures/control/release-gate-answer-expired.v1.json",
-      "sha256": "237a31974f4903a613bfc2a3ce8b6453837885d486fbc2e95d6a59abea290c85"
+      "sha256": "c0a77118429667ae54740798faf2cd1134ae5fa501084c7a8902719db9feea58"
+    },
+    "fixtures/release-gate-answer-fail-observe.v1.json": {
+      "source": "fixtures/control/release-gate-answer-fail-observe.v1.json",
+      "sha256": "d3611e32f2b3e9426880a39c5e33ad7b75dae203742df7139f2b41fec2dd2002"
     },
     "fixtures/release-gate-answer-fail.v1.json": {
       "source": "fixtures/control/release-gate-answer-fail.v1.json",
-      "sha256": "411d8367c9d7ccfad16af338e96e8c56ee0fa568e9c3b75e332b3ceaa98c7314"
+      "sha256": "0cccea6dbd53e91583170d60ce53483c52270888e9b6bdc26185fe6cdb4ffeea"
     },
     "fixtures/release-gate-answer-pass-baseline.v1.json": {
       "source": "fixtures/control/release-gate-answer-pass-baseline.v1.json",
-      "sha256": "95726dbb7aaf325d83cefa7e82d7a80bbb1e142dcbc5fd21aa1344253eb9db9b"
+      "sha256": "cdb3c48ac41e7a9abf45f14c4c2222999d2c4c0452f8044bb2c35f8f3a4b1ddf"
     },
     "fixtures/release-gate-answer-pass-break-glass.v1.json": {
       "source": "fixtures/control/release-gate-answer-pass-break-glass.v1.json",
-      "sha256": "c9a57e8c3d5451ecaad1dcb2d361fa863209f37a6c66eeff99fe90930bf5f867"
+      "sha256": "db147985bb8cfbaf4bebde85b1b70b9f63097880beb4669868ca0e1330147ece"
     },
     "fixtures/release-gate-answer-pass.v1.json": {
       "source": "fixtures/control/release-gate-answer-pass.v1.json",
-      "sha256": "1da59608d47a7d39d26948796beb4c94943403f197a86a1ab12b56a7e6f1872a"
+      "sha256": "07a2f37a13bbe2b9b8fa4869e21cc90891a623d74c859e3e168479911ec1e036"
     },
     "fixtures/release-gate-answer-waiting.v1.json": {
       "source": "fixtures/control/release-gate-answer-waiting.v1.json",
-      "sha256": "452977b2d4a86d2f74fe4236d4dd4f444726055ae24a6398d5ecb0a164ad63c4"
+      "sha256": "bd0f1bd2aea9ce90a7cc41ae2670ed129fceaaf8b963aa872fec67cea6864b1d"
     },
     "fixtures/release-gate-request-break-glass.v1.json": {
       "source": "fixtures/control/release-gate-request-break-glass.v1.json",
@@ -40,11 +44,11 @@
     },
     "openapi.gate.v1.json": {
       "source": "docs/openapi/gate.v1.json",
-      "sha256": "20bb096e95ab58c6858e576735153961031d6dfc7d0b949879f882d31ed64dcb"
+      "sha256": "bc7c703bf6dc77a9e09cb3324b266f53496c12db6fba61c3baeab8e8f592b935"
     },
     "schemas/release_gate.v1.json": {
       "source": "docs/schemas/release_gate.v1.json",
-      "sha256": "d769f8d66ccedbce46f62824d0b7264da56397349dcc4f42b58e2dd83a19cc9e"
+      "sha256": "67cd213565f83590a3779cbd459fe38c9fa8fbe6516e181e4e19b423055ce7d8"
     },
     "schemas/release_gate_request.v1.json": {
       "source": "docs/schemas/release_gate_request.v1.json",

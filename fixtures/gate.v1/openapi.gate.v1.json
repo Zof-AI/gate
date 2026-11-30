@@ -9,6 +9,13 @@
         ],
         "type": "string"
       },
+      "Enforcement": {
+        "enum": [
+          "observe",
+          "enforce"
+        ],
+        "type": "string"
+      },
       "Environment": {
         "enum": [
           "production",
@@ -45,6 +52,17 @@
           "detail": {
             "title": "Detail",
             "type": "string"
+          },
+          "enforcement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Enforcement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -301,6 +319,10 @@
             ],
             "title": "Decision Id"
           },
+          "enforcement": {
+            "$ref": "#/components/schemas/Enforcement",
+            "description": "The company's gate mode when this call was made (added in gate.v1 1.4). `enforce`: the exit rule above blocks the deploy. `observe`: the answer is what Zof would decide, worded as such; a client reports it and exits 0 on any final answer. A client that doesn't read this field enforces, which is never looser."
+          },
           "environment": {
             "title": "Environment",
             "type": "string"
@@ -421,6 +443,7 @@
           "commit_sha",
           "environment",
           "policy_environment",
+          "enforcement",
           "state",
           "result",
           "basis",
@@ -574,9 +597,9 @@
     }
   },
   "info": {
-    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115). Tenant, company and account come only from the pipeline token. A company's gate is off until Zof staff turn it on: every call is then `403 gate_not_enabled`.",
+    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159). Tenant, company and account come only from the pipeline token. Every company's gate starts in `observe`: answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. Only a gate Zof staff turned off answers `403 gate_not_enabled`.",
     "title": "Zof Control Plane CI/CD release gate",
-    "version": "1.2"
+    "version": "1.4"
   },
   "openapi": "3.1.0",
   "paths": {

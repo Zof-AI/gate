@@ -1,9 +1,12 @@
-import { mismatch, parseAnswer, parseError } from "./answer.js";
+import { bindingMatches, mismatch, parseAnswer, parseError } from "./answer.js";
 import {
   BREAK_GLASS_REASON_MAX,
+  DEPLOY_REFUSAL_CODES,
+  type Enforcement,
   type GateAnswer,
   type GateRequest,
   LONG_POLL_MAX_SECONDS,
+  UNAVAILABLE_REFUSAL_CODES,
 } from "./contract.js";
 import { dispositionFor, Exit, type ExitCode } from "./exit.js";
 import { timedOutMessage } from "./render.js";
@@ -53,6 +56,13 @@ export interface GateOutcome {
   answer: GateAnswer | null;
   /** Why it ended, in plain words, for the log. */
   message: string;
+  /**
+   * Observe mode: what the exit would have been had the company's gate been blocking. The exit is
+   * then 0, so Zof never stops the deploy. Null when the gate blocks or the mode isn't known.
+   */
+  wouldExit?: ExitCode | null;
+  /** Observe mode only: Zof refused to judge this deploy or couldn't be reached, after naming it. */
+  couldNotCheck?: boolean;
 }
 
 export interface Progress {
@@ -98,6 +108,13 @@ export function exitForAnswer(answer: GateAnswer): ExitCode {
 export class GateClient {
   private readonly deadline: number;
   private gateId: string | null = null;
+  // The mode named for this call by a matching answer, or a deploy-level or unavailable refusal
+  // bound to this request (gate.v1 1.5); null until then, and never taken from any other refusal.
+  private enforcement: Enforcement | null = null;
+  // Refused for who is asking or what was sent: blocks in observe too.
+  private callerRefused = false;
+  // The last end came from a refusal of the deploy or from Zof being unavailable, not a verdict.
+  private notChecked = false;
 
   constructor(
     private readonly call: GateCall,
@@ -108,6 +125,22 @@ export class GateClient {
   }
 
   async run(): Promise<GateOutcome> {
+    return this.observed(await this.decide());
+  }
+
+  /**
+   * In observe mode, Zof's verdict, a refusal of the deploy and an outage after the mode was named
+   * let the deploy go on; a refusal of the caller or the request never does.
+   */
+  private observed(outcome: GateOutcome): GateOutcome {
+    if (this.enforcement !== "observe" || this.callerRefused || outcome.exit === Exit.Pass) {
+      return { ...outcome, wouldExit: null };
+    }
+    const couldNotCheck = this.notChecked || outcome.exit === Exit.Unavailable;
+    return { ...outcome, exit: Exit.Pass, wouldExit: outcome.exit, couldNotCheck };
+  }
+
+  private async decide(): Promise<GateOutcome> {
     const { request } = this.call;
     if (
       request.break_glass_reason !== null &&
@@ -239,10 +272,24 @@ export class GateClient {
       const wrong = mismatch(result.value, this.call.request, this.gateId);
       if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
       this.gateId = result.value.gate_id;
+      this.enforcement = result.value.enforcement;
+      this.notChecked = false;
       return { kind: "answer", answer: result.value, retryAfterMs: retryAfter };
     }
 
     const error = parsed ? parseError(json) : null;
+    if (error !== null && method === "GET" && error.code === "not_found") {
+      // Our own call, lost while polling: Zof unavailable, never a usage error (§3.6).
+      return this.end(unavailable("Zof no longer has this gate call"));
+    }
+    const deployLevel = error !== null && DEPLOY_REFUSAL_CODES.includes(error.code);
+    const outage = error !== null && UNAVAILABLE_REFUSAL_CODES.includes(error.code);
+    if (error !== null && !deployLevel && !outage) {
+      this.callerRefused = true;
+    } else if (error?.enforcement && bindingMatches(error.binding, this.call.request)) {
+      this.enforcement = error.enforcement;
+    }
+    this.notChecked = deployLevel || outage;
     const disposition = dispositionFor(status, error?.code ?? null);
     if (disposition.kind === "retry") {
       const why = error === null ? `HTTP ${status}` : `${error.code} (HTTP ${status})`;
