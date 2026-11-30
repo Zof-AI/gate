@@ -1,0 +1,44 @@
+spec:
+  description: Ask Zof whether this commit may deploy to this environment, before the deploy job runs.
+  inputs:
+    environment:
+      description: The environment as Zof knows it (Settings > Environments), for example production.
+      regex: "^[a-z][a-z0-9-]{0,62}$"
+    stage:
+      description: The stage the gate job runs in; put it before the deploy job's stage, or use needs.
+      default: deploy
+    job_prefix:
+      description: The gate job is named <job_prefix>-<environment>; the deploy job needs it.
+      default: zof-gate
+      regex: "^[a-z][a-z0-9-]{0,40}$"
+    api_url:
+      description: The Zof Control Plane address; also the ID token's audience. No trailing slash.
+      default: https://control.zof.ai
+      regex: '^https://[^\s]*[^\s/]$'
+    max_wait:
+      description: Minutes to wait for evidence, approval or a decision, 1 to 60.
+      default: "10"
+      regex: "^([1-9]|[1-5][0-9]|60)$"
+    image:
+      description: The gate client image, pinned by digest.
+      default: __ZOF_GATE_IMAGE__
+      regex: '^[^\s@]+@sha256:[0-9a-f]{64}$'
+---
+# No rules, default or workflow keywords: the deploy job owns when this runs, and needs this job.
+"$[[ inputs.job_prefix ]]-$[[ inputs.environment ]]":
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  # The ID token proves the project, pipeline, job and environment to Zof; no Zof secret is stored.
+  id_tokens:
+    ZOF_ID_TOKEN:
+      aud: $[[ inputs.api_url ]]
+  # prepare puts the environment and its protection into the ID token without creating a deployment.
+  environment:
+    name: $[[ inputs.environment ]]
+    action: prepare
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - zof-gate --environment "$[[ inputs.environment ]]" --api-url "$[[ inputs.api_url ]]" --max-wait "$[[ inputs.max_wait ]]"
+  allow_failure: false
+  interruptible: false

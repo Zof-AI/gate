@@ -9,6 +9,7 @@ a package, create tags, enable a gate or change account settings.
 | GitHub Action | `Zof-AI/gate@v1.2.0`, moving alias `v1`                         |
 | Container     | `ghcr.io/zof-ai/gate:1.2.0`, aliases `1.2` and `1`; linux/amd64 |
 | CLI wrapper   | `@zof-ai/cli` depends on `@zof-ai/gate@1.2.0`                   |
+| GitLab        | Catalog component `gitlab.com/zof-ai/gate/zof-gate@1.2.0`       |
 
 ## Order
 
@@ -40,6 +41,32 @@ fails closed with exit 2 and sends nothing.
 See [npm trust prerequisites](https://docs.npmjs.com/cli/v11/commands/npm-trust/),
 [trusted publishers](https://docs.npmjs.com/trusted-publishers/) and
 [staged publishing](https://docs.npmjs.com/staged-publishing/).
+
+## GitLab component: owner setup (once)
+
+The `component` job renders `gitlab/` with the released image digest. It pushes the result to
+`gitlab.com/zof-ai/gate` and tags the version there. That project's pipeline checks the
+component at its own commit and publishes the tag to the CI/CD Catalog.
+
+1. In the `zof-ai` group on gitlab.com, create the public project `gate`.
+2. **Project settings:**
+   - Settings › General › Visibility: turn on **CI/CD Catalog project**. Give it the
+     description "Zof release gate".
+   - Settings › Repository › Protected tags: protect `*`. Only Maintainers may create.
+   - Protected branches: protect `main`. Only Maintainers may push, and force push is off.
+3. **Token:**
+   - Create a project access token: role Maintainer, scope `write_repository` only, with a
+     yearly expiry.
+   - Store it as `GITLAB_COMPONENT_TOKEN` in this repo's GitHub `release` environment, never
+     elsewhere. Nobody pushes to that project by hand.
+4. After the first release, check three things:
+   - the Catalog lists `zof-ai/gate` at the version;
+   - the release shows the image digest and the template's SHA-256 and `integrity:` hash;
+   - `include: component: gitlab.com/zof-ai/gate/zof-gate@<version>` passes CI Lint in a test
+     project.
+
+A failed `component` job leaves npm, the image and the GitHub tag released. Fix the cause and
+push the component with a reviewed manual run of the same steps; never move a GitLab tag.
 
 ## Candidate and publication
 

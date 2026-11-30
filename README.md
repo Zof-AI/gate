@@ -38,13 +38,28 @@ reasons and console link to the job summary. Optional inputs: `api-url` (see abo
 
 ## GitLab CI
 
-For a project hosted on GitLab, Zof gates the project itself. The job's GitLab ID token proves
-which project, pipeline and environment is asking, so there is no Zof secret to store:
+For a project hosted on GitLab, Zof gates the project itself. Use the CI/CD Catalog component:
 
 ```yaml
-zof_gate:
+include:
+  - component: $CI_SERVER_FQDN/zof-ai/gate/zof-gate@1.2.0
+    inputs:
+      environment: production
+
+deploy:
   stage: deploy
-  image: ghcr.io/zof-ai/gate:1.2@sha256:<digest from the release notes>
+  needs: [zof-gate-production]
+  script: ./deploy.sh
+```
+
+The component's README ([gitlab/README.md](gitlab/README.md)) lists its inputs. The job's
+GitLab ID token proves which project, pipeline and environment is asking, so there is no Zof
+secret to store. Without the component, the same job by hand is:
+
+```yaml
+zof-gate-production:
+  stage: deploy
+  image: ghcr.io/zof-ai/gate:1.2.0@sha256:<digest from the release notes>
   id_tokens:
     ZOF_ID_TOKEN:
       aud: https://control.zof.ai
@@ -52,7 +67,7 @@ zof_gate:
     name: production
     action: prepare
   script:
-    - zof-gate
+    - zof-gate --environment production
 ```
 
 Connect the GitLab group in Zof first. The client sends `CI_SERVER_URL`, `CI_PROJECT_ID`, the

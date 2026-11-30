@@ -232,6 +232,22 @@ jobs:
           else
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$major" -f "sha=$SHA"
           fi
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Render the GitLab component for the notes (the component job pushes the same bytes)
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          node scripts/render-component.mjs "$VERSION" "$DIGEST" component-out > component-hash.txt
+          {
+            echo "GitLab component: \`\$CI_SERVER_FQDN/zof-ai/gate/zof-gate@$VERSION\`"
+            echo
+            cat component-out/RELEASE_NOTES.md
+          } > component-notes.md
       - name: Write the release notes with the image digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -251,5 +267,57 @@ jobs:
             echo "gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY"
             echo "npm audit signatures"
             echo '```'
+            echo
+            cat component-notes.md
           } > notes.md
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --title "v$VERSION" --notes-file notes.md --verify-tag
+
+  # Pushes the rendered component to gitlab.com/zof-ai/gate and tags it; that project's own
+  # pipeline then checks the component and publishes the tag to the CI/CD Catalog.
+  component:
+    needs: [image, tag]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLAB_REPO: https://gitlab.com/zof-ai/gate.git
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Render the component
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: node scripts/render-component.mjs "$VERSION" "$DIGEST" component-out
+      - name: Push it to GitLab and tag the version
+        env:
+          # A project access token with write_repository only, held in the release environment.
+          GITLAB_TOKEN: ${{ secrets.GITLAB_COMPONENT_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GITLAB_TOKEN" ]; then
+            echo "::error::GITLAB_COMPONENT_TOKEN is not set in the release environment"
+            exit 1
+          fi
+          basic="$(printf 'oauth2:%s' "$GITLAB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          auth="http.https://gitlab.com/.extraheader=Authorization: Basic $basic"
+          git -c "$auth" clone --quiet --depth 1 "$GITLAB_REPO" gitlab-repo
+          cd gitlab-repo
+          if git -c "$auth" ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "::error::gitlab.com/zof-ai/gate already has tag $VERSION; a released tag is never moved"
+            exit 1
+          fi
+          git rm -r --quiet --ignore-unmatch .
+          cp -R ../component-out/. .
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet --allow-empty -m "zof-gate $VERSION from Zof-AI/gate@$SHA"
+          git tag "$VERSION"
+          git -c "$auth" push --quiet origin HEAD:refs/heads/main "refs/tags/$VERSION"
