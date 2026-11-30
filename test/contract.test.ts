@@ -13,6 +13,8 @@ import {
   FAILURE_CODES,
   GATE_RESULTS,
   GATE_STATES,
+  GITLAB_BASE_MAX,
+  GITLAB_BASE_PATTERN,
   PROVIDERS,
   SCHEMA_VERSION,
 } from "../src/contract.js";
@@ -55,7 +57,7 @@ describe("gate.v1 contract copy", () => {
       const text = readFileSync(new URL(`../fixtures/gate.v1/${path}`, import.meta.url));
       expect(createHash("sha256").update(text).digest("hex"), path).toBe(sha256);
     }
-    expect(Object.keys(manifest.files)).toHaveLength(12);
+    expect(Object.keys(manifest.files)).toHaveLength(14);
   });
 
   it("is the schema version and contract revision this client speaks", () => {
@@ -86,6 +88,17 @@ describe("gate.v1 contract copy", () => {
     expect([...PROVIDERS]).toEqual(requestSchema.$defs.Provider?.enum);
     expect([...ERROR_CODES]).toEqual(openapi.components.schemas.GateErrorCode?.enum);
   });
+
+  it("the client's GitLab base rule is the request schema's", () => {
+    const base = (
+      requestSchema.$defs as unknown as Record<
+        string,
+        { properties: Record<string, { pattern: string; maxLength: number }> }
+      >
+    ).GitlabProject?.properties.base;
+    expect(GITLAB_BASE_PATTERN.source).toBe(base?.pattern.replaceAll("/", "\\/"));
+    expect(GITLAB_BASE_MAX).toBe(base?.maxLength);
+  });
 });
 
 describe("CP-1 fixtures", () => {
@@ -96,13 +109,14 @@ describe("CP-1 fixtures", () => {
     expect(parseAnswer(body).ok).toBe(true);
   });
 
-  it.each(["release-gate-request", "release-gate-request-break-glass"])(
-    "%s is valid by the request schema",
-    (name) => {
-      const validate = ajv().compile(requestSchema);
-      expect(validate(fixture(name)), JSON.stringify(validate.errors)).toBe(true);
-    },
-  );
+  it.each([
+    "release-gate-request",
+    "release-gate-request-break-glass",
+    "release-gate-request-gitlab",
+  ])("%s is valid by the request schema", (name) => {
+    const validate = ajv().compile(requestSchema);
+    expect(validate(fixture(name)), JSON.stringify(validate.errors)).toBe(true);
+  });
 
   it("the client builds the request fixture byte for byte (as parsed JSON)", () => {
     const env = {

@@ -7,9 +7,14 @@ const WAITING: Record<string, string> = {
   approval: "Waiting for approval",
 };
 
+/** What the call gates: the GitHub repo, or the GitLab project by its ID. */
+export function subjectLabel(request: GateRequest): string {
+  return request.repo ?? `GitLab project ${request.gitlab?.project_id ?? "?"}`;
+}
+
 export function headline(request: GateRequest, ci: CiContext): string {
   const run = `${ci.label} run ${request.pipeline.run_id}`;
-  return `Zof gate: ${request.repo} @ ${request.commit_sha.slice(0, 7)} → ${request.environment} (${run})`;
+  return `Zof gate: ${subjectLabel(request)} @ ${request.commit_sha.slice(0, 7)} → ${request.environment} (${run})`;
 }
 
 // A long list buries the first fix in the job log; the console has the rest.

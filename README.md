@@ -4,8 +4,8 @@
 decision: one step and one secret ask Zof whether this commit may go to this environment, and the
 job passes or fails on the answer.
 
-The current version is `1.1.0`: npm `@zof-ai/gate@1.1.0`, Action tags `v1.1.0`/`v1`, and image
-tags `1.1.0`/`1.1`/`1`. See [RELEASE.md](RELEASE.md) for how releases are made.
+The current version is `1.2.0`: npm `@zof-ai/gate@1.2.0`, Action tags `v1.2.0`/`v1`, and image
+tags `1.2.0`/`1.2`/`1`. See [RELEASE.md](RELEASE.md) for how releases are made.
 
 ## Embedding the command
 
@@ -38,16 +38,28 @@ reasons and console link to the job summary. Optional inputs: `api-url` (see abo
 
 ## GitLab CI
 
+For a project hosted on GitLab, Zof gates the project itself. The job's GitLab ID token proves
+which project, pipeline and environment is asking, so there is no Zof secret to store:
+
 ```yaml
 zof_gate:
   stage: deploy
-  image: ghcr.io/zof-ai/gate:1@sha256:<digest from the release notes>
+  image: ghcr.io/zof-ai/gate:1.2@sha256:<digest from the release notes>
+  id_tokens:
+    ZOF_ID_TOKEN:
+      aud: https://control.zof.ai
+  environment:
+    name: production
+    action: prepare
   script:
-    - zof-gate --environment "$CI_ENVIRONMENT_NAME" --repo owner/name
+    - zof-gate
 ```
 
-Set `ZOF_GATE_TOKEN` as a masked, protected CI/CD variable. Pass `--repo` (the GitHub repo Zof
-gates): the GitLab project path is not it.
+Connect the GitLab group in Zof first. The client sends `CI_SERVER_URL`, `CI_PROJECT_ID`, the
+commit and the pipeline, and binds Zof's answer on the server and project ID, so renaming the
+project never breaks a call. A merge request pipeline also sends `CI_MERGE_REQUEST_IID`. The ID
+token is never printed. `--repo` with `ZOF_GATE_TOKEN` (a masked, protected CI/CD variable) still
+gates a GitHub repo from GitLab CI, as before 1.2.0.
 
 ## Any other CI
 

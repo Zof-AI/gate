@@ -183,7 +183,13 @@ var gitlab = {
       runAttempt: positiveInt(env.CI_JOB_ID),
       job: nonEmpty(env.CI_JOB_NAME),
       runUrl: nonEmpty(env.CI_JOB_URL),
-      environment: nonEmpty(env.CI_ENVIRONMENT_NAME)
+      environment: nonEmpty(env.CI_ENVIRONMENT_NAME),
+      gitlab: {
+        // Sent as the runner sets it; the Control Plane canonicalises it for its own comparisons.
+        base: nonEmpty(env.CI_SERVER_URL),
+        projectId: positiveInt(env.CI_PROJECT_ID),
+        mergeRequestIid: positiveInt(env.CI_MERGE_REQUEST_IID)
+      }
     };
   }
 };
@@ -258,6 +264,8 @@ var UNAVAILABLE_REFUSAL_CODES = [
   "verification_unavailable"
 ];
 var REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+var GITLAB_BASE_PATTERN = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+var GITLAB_BASE_MAX = 255;
 var COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 var ENVIRONMENT_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
 var PRINTABLE_PATTERN = /^[\x21-\x7e]+$/;
@@ -325,6 +333,16 @@ function failure(obj) {
 function enforcementOf(value) {
   return value === "observe" ? "observe" : "enforce";
 }
+function subjectOf(raw) {
+  if (!isObject(raw) || raw.provider !== "gitlab") return null;
+  const { base, project_id, project_path, mr_iid } = raw;
+  if (typeof base !== "string" || typeof project_path !== "string") return null;
+  if (typeof project_id !== "number" || !Number.isSafeInteger(project_id) || project_id < 1) {
+    return null;
+  }
+  if (mr_iid !== null && mr_iid !== void 0 && typeof mr_iid !== "number") return null;
+  return { provider: "gitlab", base, project_id, project_path, mr_iid: mr_iid ?? null };
+}
 function answerFrom(raw) {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -358,6 +376,7 @@ function answerFrom(raw) {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    subject: subjectOf(raw.subject),
     enforcement: enforcementOf(raw.enforcement),
     state,
     result,
@@ -402,9 +421,29 @@ function parseAnswer(raw) {
     throw err;
   }
 }
+function canonicalBase(base) {
+  if (!GITLAB_BASE_PATTERN.test(base)) return null;
+  const m = /^https:\/\/([^/:]+)(?::([0-9]+))?(.*?)\/?$/.exec(base);
+  if (m === null) return null;
+  const port = m[2] === void 0 || m[2] === "443" ? "" : `:${m[2]}`;
+  return `https://${(m[1] ?? "").toLowerCase()}${port}${m[3] ?? ""}`;
+}
+function subjectMismatch(answer, request) {
+  if (request.gitlab === null) {
+    if (answer.subject !== null) return "subject";
+    return answer.repo.toLowerCase() === (request.repo ?? "").toLowerCase() ? null : "repo";
+  }
+  const s = answer.subject;
+  if (s === null) return "subject";
+  const sent = canonicalBase(request.gitlab.base);
+  if (sent === null || canonicalBase(s.base) !== sent) return "subject.base";
+  if (s.project_id !== request.gitlab.project_id) return "subject.project_id";
+  return null;
+}
 function mismatch(answer, request, gateId) {
   if (gateId !== null && answer.gate_id !== gateId) return "gate_id";
-  if (answer.repo.toLowerCase() !== request.repo.toLowerCase()) return "repo";
+  const subject = subjectMismatch(answer, request);
+  if (subject !== null) return subject;
   if (answer.commit_sha !== request.commit_sha) return "commit_sha";
   if (answer.environment !== request.environment) return "environment";
   if (answer.basis === "break_glass" && request.break_glass_reason === null) return "basis";
@@ -433,7 +472,9 @@ function parseError(raw) {
   return { code, detail, enforcement, binding: bindingOf(raw.binding) };
 }
 function bindingMatches(binding, request) {
-  return binding !== null && binding.gitlab === null && binding.repo === request.repo && binding.commit_sha === request.commit_sha && binding.environment === request.environment;
+  if (binding === null) return false;
+  const sameSubject = request.gitlab === null ? binding.gitlab === null && binding.repo === request.repo : binding.repo === null && binding.gitlab?.base === request.gitlab.base && binding.gitlab.project_id === request.gitlab.project_id;
+  return sameSubject && binding.commit_sha === request.commit_sha && binding.environment === request.environment;
 }
 
 // src/exit.ts
@@ -464,7 +505,15 @@ var BY_CODE = {
   rate_limited: { kind: "retry" },
   unavailable: { kind: "retry" },
   policy_lagging: { kind: "retry" },
-  verification_unavailable: { kind: "retry" }
+  verification_unavailable: { kind: "retry" },
+  // gate.v1 1.5, GitLab ID tokens: who is asking can't be told, so these never read as observed.
+  oidc_invalid: { kind: "exit", exit: Exit.Token },
+  oidc_replayed: { kind: "exit", exit: Exit.Token },
+  oidc_issuer_mismatch: { kind: "exit", exit: Exit.Token },
+  source_disabled: { kind: "exit", exit: Exit.Token },
+  project_not_connected: { kind: "exit", exit: Exit.Usage },
+  project_ambiguous: { kind: "exit", exit: Exit.Usage },
+  claims_mismatch: { kind: "exit", exit: Exit.Usage }
 };
 function isErrorCode(code) {
   return Object.hasOwn(BY_CODE, code);
@@ -489,9 +538,12 @@ var WAITING = {
   evidence: "Waiting for evidence",
   approval: "Waiting for approval"
 };
+function subjectLabel(request) {
+  return request.repo ?? `GitLab project ${request.gitlab?.project_id ?? "?"}`;
+}
 function headline(request, ci) {
   const run = `${ci.label} run ${request.pipeline.run_id}`;
-  return `Zof gate: ${request.repo} @ ${request.commit_sha.slice(0, 7)} → ${request.environment} (${run})`;
+  return `Zof gate: ${subjectLabel(request)} @ ${request.commit_sha.slice(0, 7)} → ${request.environment} (${run})`;
 }
 var MAX_REASONS = 10;
 function reasonLines(answer) {
@@ -561,15 +613,32 @@ function pick(flag, detected) {
   const f = flag?.trim();
   return f !== void 0 && f !== "" ? f : detected;
 }
-function buildRequest(flags, ci) {
+function subjectOf2(flags, ci, mode) {
+  if (mode === "gitlab") {
+    const base = ci.gitlab?.base;
+    if (base === void 0 || base.length > GITLAB_BASE_MAX || !GITLAB_BASE_PATTERN.test(base)) {
+      return { ok: false, error: "CI_SERVER_URL must be the GitLab server's https URL." };
+    }
+    const projectId = ci.gitlab?.projectId;
+    if (projectId === void 0) {
+      return { ok: false, error: "CI_PROJECT_ID must be the GitLab project's numeric ID." };
+    }
+    const gitlab2 = { base, project_id: projectId };
+    return { ok: true, repo: null, gitlab: gitlab2, pullRequest: ci.gitlab?.mergeRequestIid ?? null };
+  }
+  const repo = pick(flags.repo, ci.repo);
+  if (repo === void 0) return { ok: false, error: "Pass --repo owner/name (the GitHub repo)." };
+  if (!REPO_PATTERN.test(repo)) return { ok: false, error: "--repo must look like owner/name." };
+  return { ok: true, repo, gitlab: null, pullRequest: ci.pullRequest ?? null };
+}
+function buildRequest(flags, ci, mode = "repo") {
   const environment = pick(flags.environment, ci.environment)?.toLowerCase();
   if (environment === void 0) return { ok: false, error: "Pass --environment." };
   if (!ENVIRONMENT_PATTERN.test(environment)) {
     return { ok: false, error: "--environment must be lower-case letters, digits and dashes." };
   }
-  const repo = pick(flags.repo, ci.repo);
-  if (repo === void 0) return { ok: false, error: "Pass --repo owner/name (the GitHub repo)." };
-  if (!REPO_PATTERN.test(repo)) return { ok: false, error: "--repo must look like owner/name." };
+  const subject = subjectOf2(flags, ci, mode);
+  if (!subject.ok) return subject;
   const commit = pick(flags.commit, ci.commit)?.toLowerCase();
   if (commit === void 0) return { ok: false, error: "Pass --commit <40-character SHA>." };
   if (!COMMIT_PATTERN.test(commit)) {
@@ -577,7 +646,7 @@ function buildRequest(flags, ci) {
   }
   const ref = pick(flags.ref, ci.ref) ?? null;
   if (ref !== null && ref.length > REF_MAX) return { ok: false, error: "--ref is too long." };
-  let pullRequest = ci.pullRequest ?? null;
+  let pullRequest = subject.pullRequest;
   if (flags.pr !== void 0) {
     if (!/^[1-9][0-9]{0,9}$/.test(flags.pr.trim())) {
       return { ok: false, error: "--pr must be a pull request number." };
@@ -599,7 +668,8 @@ function buildRequest(flags, ci) {
   }
   const request = {
     schema_version: SCHEMA_VERSION,
-    repo,
+    repo: subject.repo,
+    gitlab: subject.gitlab,
     commit_sha: commit,
     ref,
     pull_request: pullRequest,
@@ -616,9 +686,12 @@ function buildRequest(flags, ci) {
   return { ok: true, request, key: idempotencyKey(request) };
 }
 function requestBody(request) {
-  const { ref, pull_request, break_glass_reason, pipeline, ...rest } = request;
+  const { schema_version, repo, gitlab: gitlab2, ref, pull_request, break_glass_reason, pipeline, ...rest } = request;
   const { run_url, ...pipe } = pipeline;
   return JSON.stringify({
+    schema_version,
+    ...repo === null ? {} : { repo },
+    ...gitlab2 === null ? {} : { gitlab: gitlab2 },
     ...rest,
     ...ref === null ? {} : { ref },
     ...pull_request === null ? {} : { pull_request },
@@ -830,6 +903,7 @@ var GateClient = class {
 
 // src/redact.ts
 var ZOF_TOKEN = /(zgt|zbg|zdt|zct)_[A-Za-z0-9_-]+/g;
+var JWT = /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
 var BEARER = /(bearer)\s+[^\s"',;]+/gi;
 var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g;
 var CONTROL = /[\x00-\x1f\x7f]/g;
@@ -841,7 +915,7 @@ function redact(text, secrets = []) {
       out = out.split(secret).join("***");
     }
   }
-  return out.replace(ZOF_TOKEN, "$1_***").replace(BEARER, "$1 ***");
+  return out.replace(ZOF_TOKEN, "$1_***").replace(JWT, "eyJ***").replace(BEARER, "$1 ***");
 }
 function sanitizeLine(text) {
   const flat = text.replace(ANSI, "").replace(CONTROL, " ");
@@ -858,13 +932,14 @@ function createLogger(write2, secrets) {
 }
 
 // src/version.ts
-var VERSION = "1.1.0";
+var VERSION = "1.2.0";
 
 // src/cli.ts
 var DEFAULT_MAX_WAIT_MINUTES = 10;
 var MAX_WAIT_MINUTES = 60;
 var TOKEN_SHAPE = /^zgt_[A-Za-z0-9_-]+$/;
 var BREAK_GLASS_SHAPE = /^zbg_[A-Za-z0-9_-]+$/;
+var ID_TOKEN_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 var DEFAULT_API_URL = "https://control.zof.ai";
 var USAGE = `Usage: zof-gate --environment <name> [options]
@@ -873,7 +948,7 @@ Asks Zof whether this commit may deploy to this environment. Exit 0 only on a pa
 
 Options:
   --environment <name>   target environment (required unless the CI provides one)
-  --repo <owner/name>    the GitHub repo (required outside GitHub Actions)
+  --repo <owner/name>    the GitHub repo (required outside GitHub Actions, unless GitLab-hosted)
   --commit <sha>         the full commit SHA
   --ref <ref>            the git ref, display only
   --pr <number>          pick a pull request when two share the commit
@@ -885,7 +960,8 @@ Options:
   --json                 print the final answer as one JSON line on stdout
   --api-url <url>        the Control Plane URL (or ZOF_API_URL; default ${DEFAULT_API_URL})
 
-Environment: ZOF_GATE_TOKEN (required), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
+Environment: ZOF_GATE_TOKEN (required with --repo), ZOF_ID_TOKEN (GitLab CI id_tokens: gates
+the GitLab project itself), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
 Exit codes: 0 pass, 1 blocked, 2 usage or configuration, 3 Zof unavailable, 4 token.`;
 function apiUrl(value) {
   if (value === void 0 || value.trim() === "") return DEFAULT_API_URL;
@@ -902,7 +978,12 @@ function apiUrl(value) {
   return url.toString().replace(/\/+$/, "");
 }
 async function main(argv, env, io, deps) {
-  const secrets = [env.ZOF_GATE_TOKEN ?? "", env.ZOF_BREAK_GLASS_TOKEN ?? ""];
+  const secrets = [
+    env.ZOF_GATE_TOKEN ?? "",
+    env.ZOF_ID_TOKEN ?? "",
+    env.ZOF_ID_TOKEN?.trim() ?? "",
+    env.ZOF_BREAK_GLASS_TOKEN ?? ""
+  ];
   let log = createLogger(io.stdout, secrets);
   let args;
   try {
@@ -939,14 +1020,30 @@ async function main(argv, env, io, deps) {
       return Exit.Token;
     }
   }
-  const token = env.ZOF_GATE_TOKEN?.trim() ?? "";
-  if (token === "") {
-    log.line("ZOF_GATE_TOKEN is not set.");
-    return Exit.Usage;
-  }
-  if (!TOKEN_SHAPE.test(token)) {
-    log.line("ZOF_GATE_TOKEN is not a Zof pipeline token (zgt_…).");
-    return Exit.Token;
+  const ci = detectCi(env, io);
+  const idToken = env.ZOF_ID_TOKEN?.trim() ?? "";
+  const mode = idToken !== "" && (v.repo ?? "").trim() === "" ? "gitlab" : "repo";
+  let token;
+  if (mode === "gitlab") {
+    if (ci.provider !== "gitlab_ci") {
+      log.line("ZOF_ID_TOKEN works only in GitLab CI; elsewhere use ZOF_GATE_TOKEN and --repo.");
+      return Exit.Usage;
+    }
+    if (!ID_TOKEN_SHAPE.test(idToken)) {
+      log.line("ZOF_ID_TOKEN is not a GitLab ID token (a JWT from the job's id_tokens).");
+      return Exit.Token;
+    }
+    token = idToken;
+  } else {
+    token = env.ZOF_GATE_TOKEN?.trim() ?? "";
+    if (token === "") {
+      log.line("ZOF_GATE_TOKEN is not set.");
+      return Exit.Usage;
+    }
+    if (!TOKEN_SHAPE.test(token)) {
+      log.line("ZOF_GATE_TOKEN is not a Zof pipeline token (zgt_…).");
+      return Exit.Token;
+    }
   }
   const flagUrl = v["api-url"];
   const url = apiUrl(flagUrl !== void 0 && flagUrl.trim() !== "" ? flagUrl : env.ZOF_API_URL);
@@ -963,7 +1060,6 @@ async function main(argv, env, io, deps) {
     }
     maxWaitMinutes = Number(m);
   }
-  const ci = detectCi(env, io);
   const built = buildRequest(
     {
       environment: v.environment,
@@ -975,7 +1071,8 @@ async function main(argv, env, io, deps) {
       runUrl: v["run-url"],
       breakGlassReason
     },
-    ci
+    ci,
+    mode
   );
   if (!built.ok) {
     log.line(`zof-gate: ${built.error}`);
@@ -1022,7 +1119,9 @@ async function main(argv, env, io, deps) {
     if (outcome.answer?.console_url) log.line(`See ${outcome.answer.console_url}`);
   }
   if (json && outcome.answer !== null) {
-    createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
+    const { subject, ...rest } = outcome.answer;
+    const printed = subject === null ? rest : outcome.answer;
+    createLogger(io.stdout, secrets).line(JSON.stringify(printed));
   }
   io.outcome?.({
     exit: outcome.exit,
@@ -1106,7 +1205,7 @@ function summary(exit, result, secrets) {
     lines.push(
       "| | |",
       "| --- | --- |",
-      `| Repo | \`${request.repo}\` |`,
+      `| Repo | \`${subjectLabel(request)}\` |`,
       `| Commit | \`${request.commit_sha.slice(0, 12)}\` |`,
       `| Environment | \`${request.environment}\` |`
     );

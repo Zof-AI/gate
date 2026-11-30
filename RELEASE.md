@@ -1,14 +1,19 @@
-# Release: 1.1.0
+# Release: 1.2.0
 
 This source prepares one version for npm, the Action and the container. It does not publish
 a package, create tags, enable a gate or change account settings.
 
 | Surface       | This release                                                    |
 | ------------- | --------------------------------------------------------------- |
-| npm           | `@zof-ai/gate@1.1.0`                                            |
-| GitHub Action | `Zof-AI/gate@v1.1.0`, moving alias `v1`                         |
-| Container     | `ghcr.io/zof-ai/gate:1.1.0`, aliases `1.1` and `1`; linux/amd64 |
-| CLI wrapper   | `@zof-ai/cli` depends on `@zof-ai/gate@1.1.0`                   |
+| npm           | `@zof-ai/gate@1.2.0`                                            |
+| GitHub Action | `Zof-AI/gate@v1.2.0`, moving alias `v1`                         |
+| Container     | `ghcr.io/zof-ai/gate:1.2.0`, aliases `1.2` and `1`; linux/amd64 |
+| CLI wrapper   | `@zof-ai/cli` depends on `@zof-ai/gate@1.2.0`                   |
+
+## Order
+
+1.2.0 is released only after the Control Plane serves gate.v1 1.5 with GitLab ID tokens (CP-1
+to CP-5b). An older Control Plane answers a GitLab ID token `401 unauthorized` (exit 4).
 
 ## Public API address
 
@@ -39,7 +44,7 @@ See [npm trust prerequisites](https://docs.npmjs.com/cli/v11/commands/npm-trust/
 ## Candidate and publication
 
 After the URL and owner setup are resolved, dispatch `release.yml` from the reviewed final
-`main` revision with `version=1.1.0`, `publish=false`. Record the exact source SHA, workflow
+`main` revision with `version=1.2.0`, `publish=false`. Record the exact source SHA, workflow
 run and `npm-tarball` SHA256. The candidate checks source, generated Action bundle, packed
 package, image version and non-root execution. A local validation tarball is not a release
 artifact.

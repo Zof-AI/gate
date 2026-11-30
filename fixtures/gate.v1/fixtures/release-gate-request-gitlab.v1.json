@@ -1,0 +1,18 @@
+{
+  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "environment": "prod-eu",
+  "gitlab": {
+    "base": "https://gitlab.example.com",
+    "project_id": 42
+  },
+  "pipeline": {
+    "job": "zof-gate-prod-eu",
+    "provider": "gitlab_ci",
+    "run_attempt": 9001,
+    "run_id": "123456",
+    "run_url": "https://gitlab.example.com/example-group/sub/shop/-/jobs/9001"
+  },
+  "pull_request": 7,
+  "ref": "main",
+  "schema_version": 1
+}

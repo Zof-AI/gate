@@ -36,7 +36,8 @@
         "action_expired",
         "action_already_used",
         "authorization_invalid",
-        "gate_expired"
+        "gate_expired",
+        "ref_not_protected"
       ],
       "title": "FailureCode",
       "type": "string"
@@ -115,6 +116,56 @@
         "final"
       ],
       "type": "string"
+    },
+    "GateSubject": {
+      "additionalProperties": false,
+      "description": "The GitLab project a call gates (gate.v1 1.5), from Zof's own connection records.",
+      "properties": {
+        "base": {
+          "maxLength": 255,
+          "pattern": "^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*/?$",
+          "title": "Base",
+          "type": "string"
+        },
+        "mr_iid": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mr Iid"
+        },
+        "project_id": {
+          "exclusiveMaximum": 9007199254740992,
+          "minimum": 1,
+          "title": "Project Id",
+          "type": "integer"
+        },
+        "project_path": {
+          "title": "Project Path",
+          "type": "string"
+        },
+        "provider": {
+          "const": "gitlab",
+          "default": "gitlab",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "base",
+        "project_id",
+        "project_path",
+        "mr_iid"
+      ],
+      "title": "GateSubject",
+      "type": "object"
     },
     "RemedyAction": {
       "enum": [
@@ -329,6 +380,17 @@
     "state": {
       "$ref": "#/$defs/GateState",
       "description": "Exit 0 only when state is `final` and result is `pass`. A pass has a basis: `decision` (a stored ALLOW with an executed authorization), `baseline` or `break_glass` (each an audited row). A recorded pass reads `fail gate_expired` 15 minutes after `answered_at` or at `wait_until`."
+    },
+    "subject": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GateSubject"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "tenant_id": {
       "title": "Tenant Id",
