@@ -3,8 +3,8 @@
   "schema_version": 1,
   "openapi_version": "1.5",
   "source_repo": "Zof-AI/control_plane",
-  "source_ref": "feat/gitlab-gate-console",
-  "source_commit": "f927bb0198e4a47130e9adfd09d40acabfb9532c",
+  "source_ref": "origin/stg",
+  "source_commit": "d4635d9d1c8ef027e6b893e71cf51df87b38e215",
   "files": {
     "fixtures/release-gate-answer-expired.v1.json": {
       "source": "fixtures/control/release-gate-answer-expired.v1.json",
