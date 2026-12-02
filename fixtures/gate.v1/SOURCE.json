@@ -1,10 +1,10 @@
 {
   "contract": "gate.v1",
   "schema_version": 1,
-  "openapi_version": "1.5",
+  "openapi_version": "1.7",
   "source_repo": "Zof-AI/control_plane",
-  "source_ref": "origin/stg",
-  "source_commit": "d4635d9d1c8ef027e6b893e71cf51df87b38e215",
+  "source_ref": "21f117ddc2037e1972b047da9c6632ba52dc2897",
+  "source_commit": "21f117ddc2037e1972b047da9c6632ba52dc2897",
   "files": {
     "fixtures/release-gate-answer-expired.v1.json": {
       "source": "fixtures/control/release-gate-answer-expired.v1.json",
@@ -52,11 +52,11 @@
     },
     "openapi.gate.v1.json": {
       "source": "docs/openapi/gate.v1.json",
-      "sha256": "4018f952e8539239004de110caa7feb41d7ac9b179f547c9cf52f6d725edd24a"
+      "sha256": "a13de70e16fa593fd6c1a8760279ca0d2a5272f8c0ec5af0e07a50535355ca3d"
     },
     "schemas/release_gate.v1.json": {
       "source": "docs/schemas/release_gate.v1.json",
-      "sha256": "c593fbdb543b5b6df4d2f4da1b622731a7c5673b12aa592b58d944a01eb38021"
+      "sha256": "2e09ba1889d505ea34cff502ce93ac8134b3e465c74d7d6a1ecbe37b05babc3f"
     },
     "schemas/release_gate_request.v1.json": {
       "source": "docs/schemas/release_gate_request.v1.json",

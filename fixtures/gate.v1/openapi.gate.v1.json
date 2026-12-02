@@ -38,7 +38,8 @@
           "action_already_used",
           "authorization_invalid",
           "gate_expired",
-          "ref_not_protected"
+          "ref_not_protected",
+          "unit_timeout"
         ],
         "title": "FailureCode",
         "type": "string"
@@ -155,7 +156,8 @@
           "source_disabled",
           "project_not_connected",
           "project_ambiguous",
-          "claims_mismatch"
+          "claims_mismatch",
+          "ref_mismatch"
         ],
         "title": "GateErrorCode",
         "type": "string"
@@ -771,9 +773,9 @@
     }
   },
   "info": {
-    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159; GitLab projects, `subject` and the GitLab ID token from v3.160). Tenant, company and account come only from the caller's credential: a pipeline token, or a GitLab project's ID token matched to the company's GitLab connection. Every company's gate starts in `observe`: answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. From 1.5 only a deploy-level or unavailable refusal names the mode, with the `binding` it answers; every other refusal blocks in observe too. Only a gate Zof staff turned off answers `403 gate_not_enabled`.",
+    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159; GitLab projects, `subject` and the GitLab ID token from v3.160; `ref_mismatch` from v3.164; the `unit_timeout` failure from v3.167). Tenant, company and account come only from the caller's credential: a pipeline token, or a GitLab project's ID token matched to the company's GitLab connection. Every company's gate starts `off`: every call is `403 gate_not_enabled` until a company admin, or Zof staff, turns it on. In `observe` answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. From 1.5 only a deploy-level or unavailable refusal names the mode, with the `binding` it answers; every other refusal blocks in observe too.",
     "title": "Zof Control Plane CI/CD release gate",
-    "version": "1.5"
+    "version": "1.7"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -912,7 +914,7 @@
                 }
               }
             },
-            "description": "`claims_mismatch`, `idempotency_key_required`, `invalid_body`, `unknown_environment`; CLI exit 2."
+            "description": "`claims_mismatch`, `idempotency_key_required`, `invalid_body`, `ref_mismatch`, `unknown_environment`; CLI exit 2."
           },
           "429": {
             "content": {
@@ -1029,7 +1031,7 @@
                 }
               }
             },
-            "description": "`claims_mismatch`, `idempotency_key_required`, `invalid_body`, `unknown_environment`; CLI exit 2."
+            "description": "`claims_mismatch`, `idempotency_key_required`, `invalid_body`, `ref_mismatch`, `unknown_environment`; CLI exit 2."
           },
           "429": {
             "content": {

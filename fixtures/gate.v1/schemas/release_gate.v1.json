@@ -37,7 +37,8 @@
         "action_already_used",
         "authorization_invalid",
         "gate_expired",
-        "ref_not_protected"
+        "ref_not_protected",
+        "unit_timeout"
       ],
       "title": "FailureCode",
       "type": "string"

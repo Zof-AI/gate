@@ -96,7 +96,8 @@ The npm package is published with provenance through npm trusted publishing; no 
 
 ## Observe mode
 
-Each company's gate starts in observe mode, and a company admin turns on blocking in Zof. In
+Each company's deploy checks start off. Connecting a CI turns them on in observe mode; a
+company admin can then turn on blocking in Zof. In
 observe mode, Zof never blocks a deploy for its verdict, for not knowing the commit, or for a
 hiccup once it has seen the call:
 

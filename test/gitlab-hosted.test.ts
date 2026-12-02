@@ -224,6 +224,23 @@ describe("GitLab-hosted mode: the answer is bound on the project, not its path",
     );
   });
 
+  it.each(["observe", "enforce"])(
+    "a unit timeout keeps its reason and %s mode",
+    async (enforcement) => {
+      const r = await run([
+        {
+          status: 201,
+          body: answer({
+            enforcement,
+            failure: { code: "unit_timeout", message: "The unit tests timed out." },
+          }),
+        },
+      ]);
+      expect(r.exit).toBe(enforcement === "observe" ? Exit.Pass : Exit.Blocked);
+      expect(r.out.all()).toContain("The unit tests timed out.");
+    },
+  );
+
   it("a renamed project (a new path) still matches", async () => {
     const renamed = enforced({
       repo: "new-group/shop",
@@ -306,6 +323,7 @@ describe("GitLab-hosted mode: refusals", () => {
     [404, "project_not_connected", Exit.Usage],
     [409, "project_ambiguous", Exit.Usage],
     [422, "claims_mismatch", Exit.Usage],
+    [422, "ref_mismatch", Exit.Usage],
   ])("%i %s blocks with its exit, in observe and bound too", async (status, code, expected) => {
     const body = { code, detail: "x", enforcement: "observe", binding: BOUND };
     expect((await run([{ status, body }])).exit).toBe(expected);
