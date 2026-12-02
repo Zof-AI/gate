@@ -13,8 +13,10 @@ a package, create tags, enable a gate or change account settings.
 
 ## Order
 
-1.2.0 is released only after the Control Plane serves gate.v1 1.5 with GitLab ID tokens (CP-1
-to CP-5b). An older Control Plane answers a GitLab ID token `401 unauthorized` (exit 4).
+This candidate is synchronized with deployed gate.v1 1.7, including `ref_mismatch` and
+`unit_timeout`. GitLab ID tokens require at least gate.v1 1.5 (CP-1 to CP-5b). An older Control
+Plane answers a GitLab ID token `401 unauthorized` (exit 4). Deploy checks start off until a CI
+is connected; only an explicit observe answer permits a non-blocking result.
 
 ## Public API address
 

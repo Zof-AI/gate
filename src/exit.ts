@@ -41,6 +41,7 @@ const BY_CODE: Record<ErrorCode, ErrorDisposition> = {
   project_not_connected: { kind: "exit", exit: Exit.Usage },
   project_ambiguous: { kind: "exit", exit: Exit.Usage },
   claims_mismatch: { kind: "exit", exit: Exit.Usage },
+  ref_mismatch: { kind: "exit", exit: Exit.Usage },
 };
 
 function isErrorCode(code: string): code is ErrorCode {

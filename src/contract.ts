@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.5";
+export const CONTRACT_REVISION = "1.7";
 
 export const PROVIDERS = [
   "github_actions",
@@ -43,6 +43,7 @@ export const FAILURE_CODES = [
   "authorization_invalid",
   "gate_expired",
   "ref_not_protected",
+  "unit_timeout",
 ] as const;
 
 export const ERROR_CODES = [
@@ -73,6 +74,7 @@ export const ERROR_CODES = [
   "project_not_connected",
   "project_ambiguous",
   "claims_mismatch",
+  "ref_mismatch",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

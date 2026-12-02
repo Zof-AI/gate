@@ -513,7 +513,8 @@ var BY_CODE = {
   source_disabled: { kind: "exit", exit: Exit.Token },
   project_not_connected: { kind: "exit", exit: Exit.Usage },
   project_ambiguous: { kind: "exit", exit: Exit.Usage },
-  claims_mismatch: { kind: "exit", exit: Exit.Usage }
+  claims_mismatch: { kind: "exit", exit: Exit.Usage },
+  ref_mismatch: { kind: "exit", exit: Exit.Usage }
 };
 function isErrorCode(code) {
   return Object.hasOwn(BY_CODE, code);
