@@ -29,12 +29,11 @@ fails closed with exit 2 and sends nothing.
 
 1. The GitHub owner creates the `release` environment, requires reviewer approval, and limits
    its deployments to `main`. Confirm public GHCR publication and the permissions declared in
-   `.github/workflows/release.yml`. The environment was absent when checked on 2026-11-16.
+   `.github/workflows/release.yml`. The environment exists and requires a reviewer as checked on 2026-12-02.
 2. The npm owner establishes the first package, then configures its trusted publisher:
    organization `Zof-AI`, repository `gate`, filename `release.yml`, environment `release`,
-   allowing the direct `npm publish` operation used by this workflow. The package did not
-   exist when checked. npm requires an existing package for trust setup, so first-publication
-   bootstrap needs an owner-approved procedure before this workflow can publish over OIDC.
+   allowing the direct `npm publish` operation used by this workflow. Version1.1.0 is already published; preserve the existing trust configuration and verify it
+   before releasing1.2.0.
 3. npm's staged-publication option creates a public `0.0.0-stage` placeholder. If selected,
    the workflow's version check (`scripts/version-check.mjs`) ignores it and other prereleases,
    comparing only against real `x.y.z` releases. Do not treat a staged placeholder as a completed
@@ -66,6 +65,11 @@ component at its own commit and publishes the tag to the CI/CD Catalog.
    - the release shows the image digest and the template's SHA-256 and `integrity:` hash;
    - `include: component: gitlab.com/zof-ai/gate/zof-gate@<version>` passes CI Lint in a test
      project.
+
+Before publishing npm or the image, `release-ready` requires the protected release environment,
+a configured component token and a successful read of the destination with no existing version
+tag. This read-only check does not prove write permission, protected-ref access or Catalog setup;
+verify those owner prerequisites above. Publication can still fail after preflight.
 
 A failed `component` job leaves npm, the image and the GitHub tag released. Fix the cause and
 push the component with a reviewed manual run of the same steps; never move a GitLab tag.

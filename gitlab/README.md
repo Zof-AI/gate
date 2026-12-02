@@ -6,7 +6,8 @@ so there is no Zof secret to store.
 
 ## Use
 
-Connect your GitLab group in Zof first (Integrations › GitLab). Then:
+Connect your GitLab group in Zof first (Integrations › GitLab), then connect deploy checks
+from GitLab CI/CD. Deploy checks are off until connected. Then:
 
 ```yaml
 include:
@@ -42,10 +43,10 @@ The job runs `zof-gate` with `environment: action: prepare`. That puts the envir
 whether it is protected into the ID token, without creating a GitLab deployment. Enforce
 needs a protected branch.
 
-- **Observe** (every company starts here): Zof never blocks a deploy for its verdict, for not
+- **Watching** (after connecting, while observe mode is selected): Zof never blocks a deploy for its verdict, for not
   knowing the commit, or for a hiccup once it has seen the call. It blocks a job it can't
   identify, and a job it can't reach at all.
-- **Blocking on:** the job passes only when Zof allows the deploy.
+- **Blocking:** the job passes only when Zof allows the deploy.
 
 With deployment approvals, start the zof-gate job yourself. Approve the deploy after Zof
 answers.
