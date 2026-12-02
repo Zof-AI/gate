@@ -57,4 +57,33 @@ describe("GitLab publication prerequisites", () => {
     expect(ready).toContain("if: inputs.publish && github.ref == 'refs/heads/main'");
     expect(ready).toContain("bash scripts/component-preflight.sh");
   });
+  it("publishes the immutable version without an unauthorized protected-alias write", () => {
+    const yaml = readFileSync(".github/workflows/release.yml", "utf8");
+    const tagJob = yaml.split("\n  tag:")[1]?.split("\n  component:")[0] ?? "";
+    const block = tagJob.match(/ {8}run: \|\n((?: {10}.*\n|\n)+)/)?.[1];
+    expect(block).toBeDefined();
+    const dir = mkdtempSync(join(tmpdir(), "gate-tag-"));
+    dirs.push(dir);
+    const calls = join(dir, "calls");
+    writeFileSync(
+      join(dir, "gh"),
+      `#!/bin/sh\necho "$*" >> "$CALLS"\ncase "$*" in *PATCH*) echo 'protected v1 refuses this actor' >&2; exit 1;; esac\n`,
+    );
+    chmodSync(join(dir, "gh"), 0o755);
+    const result = spawnSync("bash", ["-e", "-c", (block ?? "").replace(/^ {10}/gm, "")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        CALLS: calls,
+        VERSION: "1.2.0",
+        SHA: "a".repeat(40),
+        GITHUB_REPOSITORY: "Zof-AI/gate",
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const invoked = readFileSync(calls, "utf8");
+    expect(invoked).toContain("ref=refs/tags/v1.2.0");
+    expect(invoked).not.toContain("PATCH");
+  });
 });

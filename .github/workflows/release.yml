@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish to npm and GHCR and move the major tag (false checks a candidate only)
+        description: Publish to npm and GHCR (false checks a candidate only; the owner promotes the protected major tag)
         required: true
         type: boolean
         default: false
@@ -238,18 +238,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Tag v${{ inputs.version }} and move the major tag
+      - name: Tag the immutable v${{ inputs.version }} release
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          major="v${VERSION%%.*}"
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$SHA"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f "sha=$SHA" -F force=true
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$major" -f "sha=$SHA"
-          fi
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
@@ -287,8 +281,11 @@ jobs:
             echo '```'
             echo
             cat component-notes.md
+            echo
+            echo 'The protected moving Action alias is pending owner promotion after artifact and Catalog verification. Use the immutable version tag until then.'
           } > notes.md
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --title "v$VERSION" --notes-file notes.md --verify-tag
+          echo "Immutable v$VERSION published. Protected v${VERSION%%.*} remains pending owner promotion; see RELEASE.md." >> "$GITHUB_STEP_SUMMARY"
 
   # Pushes the rendered component to gitlab.com/zof-ai/gate and tags it; that project's own
   # pipeline then checks the component and publishes the tag to the CI/CD Catalog.

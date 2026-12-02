@@ -6,7 +6,7 @@ a package, create tags, enable a gate or change account settings.
 | Surface       | This release                                                    |
 | ------------- | --------------------------------------------------------------- |
 | npm           | `@zof-ai/gate@1.2.0`                                            |
-| GitHub Action | `Zof-AI/gate@v1.2.0`, moving alias `v1`                         |
+| GitHub Action | `Zof-AI/gate@v1.2.0`; owner promotes protected `v1`             |
 | Container     | `ghcr.io/zof-ai/gate:1.2.0`, aliases `1.2` and `1`; linux/amd64 |
 | CLI wrapper   | `@zof-ai/cli` depends on `@zof-ai/gate@1.2.0`                   |
 | GitLab        | Catalog component `gitlab.com/zof-ai/gate/zof-gate@1.2.0`       |
@@ -94,3 +94,17 @@ republish an immutable npm version or move a release tag without checking the ex
 After the real package is available, the CLI owner refreshes its registry lockfile integrity
 and runs normal Node 22/24 CI before releasing the wrapper. Creation and production gate
 activation are separate from publishing these clients.
+
+## Protected Action alias promotion
+
+The workflow publishes the immutable version tag and release notes, then the GitLab component.
+It does not mutate protected `v1`: the workflow token is not allowed to do that, as confirmed by
+the1.1.0 release. Keep that protection. Release notes and the workflow summary explicitly leave
+alias promotion pending, so a successful workflow is not proof that `v1` moved.
+
+After verifying npm provenance, image signature, immutable GitHub version tag and published
+GitLab Catalog component, the authorized repository owner promotes `v1` to the same reviewed
+commit using their existing owner identity. Re-read the immutable tag and compare its SHA to
+the approved source before updating the alias. Verify the alias SHA afterwards and update the
+release notes to record completion. Do not rerun immutable publication jobs to move an alias,
+do not change the version tag, and do not weaken the tag ruleset or add a broad workflow token.
