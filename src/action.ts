@@ -3,7 +3,7 @@ import { type CliIo, type CliOutcome, main } from "./cli.js";
 import type { GateDeps } from "./client.js";
 import { Exit, type ExitCode } from "./exit.js";
 import { redact, sanitizeLine } from "./redact.js";
-import { MAX_REASONS } from "./render.js";
+import { MAX_REASONS, subjectLabel } from "./render.js";
 
 export interface ActionIo extends CliIo {
   appendFile(path: string, text: string): void;
@@ -72,7 +72,7 @@ function summary(exit: ExitCode, result: CliOutcome | null, secrets: readonly st
     lines.push(
       "| | |",
       "| --- | --- |",
-      `| Repo | \`${request.repo}\` |`,
+      `| Repo | \`${subjectLabel(request)}\` |`,
       `| Commit | \`${request.commit_sha.slice(0, 12)}\` |`,
       `| Environment | \`${request.environment}\` |`,
     );

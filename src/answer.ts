@@ -13,6 +13,8 @@ import {
   type GateRequest,
   type GateResult,
   type GateState,
+  type GateSubject,
+  GITLAB_BASE_PATTERN,
   SCHEMA_VERSION,
 } from "./contract.js";
 
@@ -84,6 +86,18 @@ function enforcementOf(value: unknown): Enforcement {
   return value === "observe" ? "observe" : "enforce";
 }
 
+// An unreadable subject is no subject: a GitLab request then has nothing to bind on (exit 3).
+function subjectOf(raw: unknown): GateSubject | null {
+  if (!isObject(raw) || raw.provider !== "gitlab") return null;
+  const { base, project_id, project_path, mr_iid } = raw;
+  if (typeof base !== "string" || typeof project_path !== "string") return null;
+  if (typeof project_id !== "number" || !Number.isSafeInteger(project_id) || project_id < 1) {
+    return null;
+  }
+  if (mr_iid !== null && mr_iid !== undefined && typeof mr_iid !== "number") return null;
+  return { provider: "gitlab", base, project_id, project_path, mr_iid: mr_iid ?? null };
+}
+
 function answerFrom(raw: unknown): GateAnswer {
   if (!isObject(raw)) throw new Invalid("the answer is not a JSON object");
   if (raw.schema_version !== SCHEMA_VERSION) throw new Invalid("schema_version is not 1");
@@ -119,6 +133,7 @@ function answerFrom(raw: unknown): GateAnswer {
     commit_sha: str(raw, "commit_sha"),
     environment: str(raw, "environment"),
     policy_environment: str(raw, "policy_environment"),
+    subject: subjectOf(raw.subject),
     enforcement: enforcementOf(raw.enforcement),
     state,
     result,
@@ -172,14 +187,42 @@ export function parseAnswer(raw: unknown): Parsed<GateAnswer> {
   }
 }
 
-/** An answer must be about what we asked: same call, repo, commit and environment (§3.6). */
+/**
+ * The Control Plane's form of a base (lower-case host, no :443, no trailing slash), so the
+ * runner's CI_SERVER_URL compares with the subject it answers. Null for a base we'd never send.
+ */
+export function canonicalBase(base: string): string | null {
+  if (!GITLAB_BASE_PATTERN.test(base)) return null;
+  const m = /^https:\/\/([^/:]+)(?::([0-9]+))?(.*?)\/?$/.exec(base);
+  if (m === null) return null;
+  const port = m[2] === undefined || m[2] === "443" ? "" : `:${m[2]}`;
+  return `https://${(m[1] ?? "").toLowerCase()}${port}${m[3] ?? ""}`;
+}
+
+function subjectMismatch(answer: GateAnswer, request: GateRequest): string | null {
+  if (request.gitlab === null) {
+    // A GitHub-repo call: the repo binds it, and an answer about a GitLab project never does.
+    if (answer.subject !== null) return "subject";
+    return answer.repo.toLowerCase() === (request.repo ?? "").toLowerCase() ? null : "repo";
+  }
+  // GitLab-hosted: bound on the server and project ID, never the path, so a rename isn't a mix-up.
+  const s = answer.subject;
+  if (s === null) return "subject";
+  const sent = canonicalBase(request.gitlab.base);
+  if (sent === null || canonicalBase(s.base) !== sent) return "subject.base";
+  if (s.project_id !== request.gitlab.project_id) return "subject.project_id";
+  return null;
+}
+
+/** An answer must be about what we asked: same call, subject, commit and environment (§3.6). */
 export function mismatch(
   answer: GateAnswer,
   request: GateRequest,
   gateId: string | null,
 ): string | null {
   if (gateId !== null && answer.gate_id !== gateId) return "gate_id";
-  if (answer.repo.toLowerCase() !== request.repo.toLowerCase()) return "repo";
+  const subject = subjectMismatch(answer, request);
+  if (subject !== null) return subject;
   if (answer.commit_sha !== request.commit_sha) return "commit_sha";
   if (answer.environment !== request.environment) return "environment";
   if (answer.basis === "break_glass" && request.break_glass_reason === null) return "basis";
@@ -213,10 +256,15 @@ export function parseError(raw: unknown): GateError | null {
 
 /** Byte for byte: the Control Plane echoes the request's values exactly as sent. */
 export function bindingMatches(binding: GateBinding | null, request: GateRequest): boolean {
+  if (binding === null) return false;
+  const sameSubject =
+    request.gitlab === null
+      ? binding.gitlab === null && binding.repo === request.repo
+      : binding.repo === null &&
+        binding.gitlab?.base === request.gitlab.base &&
+        binding.gitlab.project_id === request.gitlab.project_id;
   return (
-    binding !== null &&
-    binding.gitlab === null &&
-    binding.repo === request.repo &&
+    sameSubject &&
     binding.commit_sha === request.commit_sha &&
     binding.environment === request.environment
   );

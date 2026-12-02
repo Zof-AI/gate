@@ -97,6 +97,7 @@ describe("GitLab CI", () => {
       job: "deploy prod",
       runUrl: "https://gitlab.com/example-group/shop/-/jobs/5544332211",
       environment: "Production",
+      gitlab: { base: undefined, projectId: undefined, mergeRequestIid: 17 },
     });
   });
 

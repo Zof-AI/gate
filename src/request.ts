@@ -5,6 +5,9 @@ import {
   COMMIT_PATTERN,
   ENVIRONMENT_PATTERN,
   type GateRequest,
+  GITLAB_BASE_MAX,
+  GITLAB_BASE_PATTERN,
+  type GitlabProject,
   IDEMPOTENCY_KEY_MAX,
   JOB_MAX,
   PRINTABLE_PATTERN,
@@ -26,6 +29,9 @@ export interface RequestFlags {
   runUrl?: string | undefined;
   breakGlassReason?: string | undefined;
 }
+
+/** `repo`: a GitHub repo with a Zof token. `gitlab`: the GitLab project, with its ID token. */
+export type Mode = "repo" | "gitlab";
 
 export type Built = { ok: true; request: GateRequest; key: string } | { ok: false; error: string };
 
@@ -51,17 +57,39 @@ function pick(flag: string | undefined, detected: string | undefined): string | 
   return f !== undefined && f !== "" ? f : detected;
 }
 
+type Subject =
+  | { ok: true; repo: string | null; gitlab: GitlabProject | null; pullRequest: number | null }
+  | { ok: false; error: string };
+
+function subjectOf(flags: RequestFlags, ci: CiContext, mode: Mode): Subject {
+  if (mode === "gitlab") {
+    const base = ci.gitlab?.base;
+    if (base === undefined || base.length > GITLAB_BASE_MAX || !GITLAB_BASE_PATTERN.test(base)) {
+      return { ok: false, error: "CI_SERVER_URL must be the GitLab server's https URL." };
+    }
+    const projectId = ci.gitlab?.projectId;
+    if (projectId === undefined) {
+      return { ok: false, error: "CI_PROJECT_ID must be the GitLab project's numeric ID." };
+    }
+    const gitlab = { base, project_id: projectId };
+    return { ok: true, repo: null, gitlab, pullRequest: ci.gitlab?.mergeRequestIid ?? null };
+  }
+  const repo = pick(flags.repo, ci.repo);
+  if (repo === undefined) return { ok: false, error: "Pass --repo owner/name (the GitHub repo)." };
+  if (!REPO_PATTERN.test(repo)) return { ok: false, error: "--repo must look like owner/name." };
+  return { ok: true, repo, gitlab: null, pullRequest: ci.pullRequest ?? null };
+}
+
 /** Merges flags over what the CI provides; a missing value names the flag to pass (exit 2). */
-export function buildRequest(flags: RequestFlags, ci: CiContext): Built {
+export function buildRequest(flags: RequestFlags, ci: CiContext, mode: Mode = "repo"): Built {
   const environment = pick(flags.environment, ci.environment)?.toLowerCase();
   if (environment === undefined) return { ok: false, error: "Pass --environment." };
   if (!ENVIRONMENT_PATTERN.test(environment)) {
     return { ok: false, error: "--environment must be lower-case letters, digits and dashes." };
   }
 
-  const repo = pick(flags.repo, ci.repo);
-  if (repo === undefined) return { ok: false, error: "Pass --repo owner/name (the GitHub repo)." };
-  if (!REPO_PATTERN.test(repo)) return { ok: false, error: "--repo must look like owner/name." };
+  const subject = subjectOf(flags, ci, mode);
+  if (!subject.ok) return subject;
 
   const commit = pick(flags.commit, ci.commit)?.toLowerCase();
   if (commit === undefined) return { ok: false, error: "Pass --commit <40-character SHA>." };
@@ -72,7 +100,7 @@ export function buildRequest(flags: RequestFlags, ci: CiContext): Built {
   const ref = pick(flags.ref, ci.ref) ?? null;
   if (ref !== null && ref.length > REF_MAX) return { ok: false, error: "--ref is too long." };
 
-  let pullRequest: number | null = ci.pullRequest ?? null;
+  let pullRequest = subject.pullRequest;
   if (flags.pr !== undefined) {
     if (!/^[1-9][0-9]{0,9}$/.test(flags.pr.trim())) {
       return { ok: false, error: "--pr must be a pull request number." };
@@ -98,7 +126,8 @@ export function buildRequest(flags: RequestFlags, ci: CiContext): Built {
 
   const request: GateRequest = {
     schema_version: SCHEMA_VERSION,
-    repo,
+    repo: subject.repo,
+    gitlab: subject.gitlab,
     commit_sha: commit,
     ref,
     pull_request: pullRequest,
@@ -117,9 +146,14 @@ export function buildRequest(flags: RequestFlags, ci: CiContext): Built {
 
 /** The JSON body sent; optional fields are left out rather than sent as null. */
 export function requestBody(request: GateRequest): string {
-  const { ref, pull_request, break_glass_reason, pipeline, ...rest } = request;
+  const { schema_version, repo, gitlab, ref, pull_request, break_glass_reason, pipeline, ...rest } =
+    request;
   const { run_url, ...pipe } = pipeline;
+  // The key order of a GitHub-repo body is unchanged from 1.1.0.
   return JSON.stringify({
+    schema_version,
+    ...(repo === null ? {} : { repo }),
+    ...(gitlab === null ? {} : { gitlab }),
     ...rest,
     ...(ref === null ? {} : { ref }),
     ...(pull_request === null ? {} : { pull_request }),

@@ -49,6 +49,30 @@
       "title": "GatePipeline",
       "type": "object"
     },
+    "GitlabProject": {
+      "additionalProperties": false,
+      "description": "A GitLab-hosted project (gate.v1 1.5); its ID token, not this body, proves who is asking.",
+      "properties": {
+        "base": {
+          "maxLength": 255,
+          "pattern": "^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*/?$",
+          "title": "Base",
+          "type": "string"
+        },
+        "project_id": {
+          "exclusiveMaximum": 9007199254740992,
+          "minimum": 1,
+          "title": "Project Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base",
+        "project_id"
+      ],
+      "title": "GitlabProject",
+      "type": "object"
+    },
     "Provider": {
       "enum": [
         "github_actions",
@@ -67,6 +91,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "POST /v1/gate/checks's body (gate.v1, EVENT_SAMPLES v3.110): may this commit deploy to this environment. The tenant comes only from the pipeline token.",
+  "oneOf": [
+    {
+      "not": {
+        "required": [
+          "gitlab"
+        ]
+      },
+      "required": [
+        "repo"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "repo"
+        ]
+      },
+      "required": [
+        "gitlab"
+      ]
+    }
+  ],
   "properties": {
     "break_glass_reason": {
       "anyOf": [
@@ -91,6 +137,9 @@
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
       "title": "Environment",
       "type": "string"
+    },
+    "gitlab": {
+      "$ref": "#/$defs/GitlabProject"
     },
     "pipeline": {
       "$ref": "#/$defs/GatePipeline"
@@ -124,7 +173,6 @@
     },
     "repo": {
       "pattern": "^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$",
-      "title": "Repo",
       "type": "string"
     },
     "schema_version": {
@@ -135,7 +183,6 @@
   },
   "required": [
     "schema_version",
-    "repo",
     "commit_sha",
     "environment",
     "pipeline"

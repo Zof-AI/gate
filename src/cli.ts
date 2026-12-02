@@ -5,7 +5,7 @@ import type { GateAnswer, GateRequest } from "./contract.js";
 import { Exit, type ExitCode } from "./exit.js";
 import { createLogger } from "./redact.js";
 import { finalLines, headline, OBSERVE_NOTE, observedLines, waitingLines } from "./render.js";
-import { buildRequest } from "./request.js";
+import { buildRequest, type Mode } from "./request.js";
 import { VERSION } from "./version.js";
 
 export interface CliIo extends CiIo {
@@ -30,6 +30,8 @@ const DEFAULT_MAX_WAIT_MINUTES = 10;
 const MAX_WAIT_MINUTES = 60;
 const TOKEN_SHAPE = /^zgt_[A-Za-z0-9_-]+$/;
 const BREAK_GLASS_SHAPE = /^zbg_[A-Za-z0-9_-]+$/;
+// A JWT's three base64url parts; GitLab signs and Zof verifies it, the client only checks its shape.
+const ID_TOKEN_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // A fixed constant, never built from input, so the token can only go to Zof or an explicit override.
 export const DEFAULT_API_URL = "https://control.zof.ai";
@@ -40,7 +42,7 @@ Asks Zof whether this commit may deploy to this environment. Exit 0 only on a pa
 
 Options:
   --environment <name>   target environment (required unless the CI provides one)
-  --repo <owner/name>    the GitHub repo (required outside GitHub Actions)
+  --repo <owner/name>    the GitHub repo (required outside GitHub Actions, unless GitLab-hosted)
   --commit <sha>         the full commit SHA
   --ref <ref>            the git ref, display only
   --pr <number>          pick a pull request when two share the commit
@@ -52,7 +54,8 @@ Options:
   --json                 print the final answer as one JSON line on stdout
   --api-url <url>        the Control Plane URL (or ZOF_API_URL; default ${DEFAULT_API_URL})
 
-Environment: ZOF_GATE_TOKEN (required), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
+Environment: ZOF_GATE_TOKEN (required with --repo), ZOF_ID_TOKEN (GitLab CI id_tokens: gates
+the GitLab project itself), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
 Exit codes: 0 pass, 1 blocked, 2 usage or configuration, 3 Zof unavailable, 4 token.`;
 
 // An unset or blank value means the default; a set one must be https (http only for localhost).
@@ -78,7 +81,12 @@ export async function main(
   io: CliIo,
   deps: GateDeps,
 ): Promise<ExitCode> {
-  const secrets = [env.ZOF_GATE_TOKEN ?? "", env.ZOF_BREAK_GLASS_TOKEN ?? ""];
+  const secrets = [
+    env.ZOF_GATE_TOKEN ?? "",
+    env.ZOF_ID_TOKEN ?? "",
+    env.ZOF_ID_TOKEN?.trim() ?? "",
+    env.ZOF_BREAK_GLASS_TOKEN ?? "",
+  ];
   let log = createLogger(io.stdout, secrets);
   let args: ReturnType<typeof parse>;
   try {
@@ -119,14 +127,31 @@ export async function main(
     }
   }
 
-  const token = env.ZOF_GATE_TOKEN?.trim() ?? "";
-  if (token === "") {
-    log.line("ZOF_GATE_TOKEN is not set.");
-    return Exit.Usage;
-  }
-  if (!TOKEN_SHAPE.test(token)) {
-    log.line("ZOF_GATE_TOKEN is not a Zof pipeline token (zgt_…).");
-    return Exit.Token;
+  const ci = detectCi(env, io);
+  const idToken = env.ZOF_ID_TOKEN?.trim() ?? "";
+  // GitLab-hosted (gate.v1 1.5): the job's ID token names the project; --repo keeps the GitHub path.
+  const mode: Mode = idToken !== "" && (v.repo ?? "").trim() === "" ? "gitlab" : "repo";
+  let token: string;
+  if (mode === "gitlab") {
+    if (ci.provider !== "gitlab_ci") {
+      log.line("ZOF_ID_TOKEN works only in GitLab CI; elsewhere use ZOF_GATE_TOKEN and --repo.");
+      return Exit.Usage;
+    }
+    if (!ID_TOKEN_SHAPE.test(idToken)) {
+      log.line("ZOF_ID_TOKEN is not a GitLab ID token (a JWT from the job's id_tokens).");
+      return Exit.Token;
+    }
+    token = idToken;
+  } else {
+    token = env.ZOF_GATE_TOKEN?.trim() ?? "";
+    if (token === "") {
+      log.line("ZOF_GATE_TOKEN is not set.");
+      return Exit.Usage;
+    }
+    if (!TOKEN_SHAPE.test(token)) {
+      log.line("ZOF_GATE_TOKEN is not a Zof pipeline token (zgt_…).");
+      return Exit.Token;
+    }
   }
 
   const flagUrl = v["api-url"];
@@ -146,7 +171,6 @@ export async function main(
     maxWaitMinutes = Number(m);
   }
 
-  const ci = detectCi(env, io);
   const built = buildRequest(
     {
       environment: v.environment,
@@ -159,6 +183,7 @@ export async function main(
       breakGlassReason,
     },
     ci,
+    mode,
   );
   if (!built.ok) {
     log.line(`zof-gate: ${built.error}`);
@@ -213,7 +238,10 @@ export async function main(
     if (outcome.answer?.console_url) log.line(`See ${outcome.answer.console_url}`);
   }
   if (json && outcome.answer !== null) {
-    createLogger(io.stdout, secrets).line(JSON.stringify(outcome.answer));
+    // `subject` is left off a GitHub answer, as the Control Plane sends it (gate.v1 1.5).
+    const { subject, ...rest } = outcome.answer;
+    const printed = subject === null ? rest : outcome.answer;
+    createLogger(io.stdout, secrets).line(JSON.stringify(printed));
   }
   io.outcome?.({
     exit: outcome.exit,

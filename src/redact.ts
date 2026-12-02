@@ -1,5 +1,7 @@
 // Zof credential prefixes (§8, §10): pipeline, break-glass, deploy and console tokens.
 const ZOF_TOKEN = /(zgt|zbg|zdt|zct)_[A-Za-z0-9_-]+/g;
+// A JWT (a GitLab ID token): header, payload and signature, base64url.
+const JWT = /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
 const BEARER = /(bearer)\s+[^\s"',;]+/gi;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping terminal escapes is the point.
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g;
@@ -8,7 +10,7 @@ const CONTROL = /[\x00-\x1f\x7f]/g;
 
 const MIN_SECRET_LENGTH = 4;
 
-/** Removes every Zof token, bearer value and known secret from a line before it is written. */
+/** Removes every Zof token, JWT, bearer value and known secret from a line before it is written. */
 export function redact(text: string, secrets: readonly string[] = []): string {
   let out = text;
   for (const secret of secrets) {
@@ -16,7 +18,7 @@ export function redact(text: string, secrets: readonly string[] = []): string {
       out = out.split(secret).join("***");
     }
   }
-  return out.replace(ZOF_TOKEN, "$1_***").replace(BEARER, "$1 ***");
+  return out.replace(ZOF_TOKEN, "$1_***").replace(JWT, "eyJ***").replace(BEARER, "$1 ***");
 }
 
 /** Makes server or user text safe for one log line: no escapes, no CI workflow commands. */

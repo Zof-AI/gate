@@ -33,6 +33,15 @@ const BY_CODE: Record<ErrorCode, ErrorDisposition> = {
   unavailable: { kind: "retry" },
   policy_lagging: { kind: "retry" },
   verification_unavailable: { kind: "retry" },
+  // gate.v1 1.5, GitLab ID tokens: who is asking can't be told, so these never read as observed.
+  oidc_invalid: { kind: "exit", exit: Exit.Token },
+  oidc_replayed: { kind: "exit", exit: Exit.Token },
+  oidc_issuer_mismatch: { kind: "exit", exit: Exit.Token },
+  source_disabled: { kind: "exit", exit: Exit.Token },
+  project_not_connected: { kind: "exit", exit: Exit.Usage },
+  project_ambiguous: { kind: "exit", exit: Exit.Usage },
+  claims_mismatch: { kind: "exit", exit: Exit.Usage },
+  ref_mismatch: { kind: "exit", exit: Exit.Usage },
 };
 
 function isErrorCode(code: string): code is ErrorCode {

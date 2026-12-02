@@ -1,0 +1,23 @@
+# The pipeline of gitlab.com/zof-ai/gate, which only Zof-AI/gate's release workflow pushes to.
+# A version tag publishes the component to the CI/CD Catalog; nothing else runs here.
+include:
+  # Resolving the component at this commit proves it parses before it is released.
+  - component: $CI_SERVER_FQDN/$CI_PROJECT_PATH/zof-gate@$CI_COMMIT_SHA
+    inputs:
+      environment: component-check
+
+zof-gate-component-check:
+  rules:
+    - when: never
+
+catalog-release:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cli:v1.130.0@sha256:28e300ff31bc0bb914ca983274177b9a9b12c77a9bd8478d420d4edfb3ec49cd
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+$/
+  script:
+    - echo "Publishing zof-gate $CI_COMMIT_TAG to the CI/CD Catalog"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: zof-gate $CI_COMMIT_TAG
+    description: ./RELEASE_NOTES.md

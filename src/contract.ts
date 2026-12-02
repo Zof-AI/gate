@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.4";
+export const CONTRACT_REVISION = "1.7";
 
 export const PROVIDERS = [
   "github_actions",
@@ -42,6 +42,8 @@ export const FAILURE_CODES = [
   "action_already_used",
   "authorization_invalid",
   "gate_expired",
+  "ref_not_protected",
+  "unit_timeout",
 ] as const;
 
 export const ERROR_CODES = [
@@ -65,6 +67,14 @@ export const ERROR_CODES = [
   "unavailable",
   "policy_lagging",
   "verification_unavailable",
+  "oidc_invalid",
+  "oidc_replayed",
+  "oidc_issuer_mismatch",
+  "source_disabled",
+  "project_not_connected",
+  "project_ambiguous",
+  "claims_mismatch",
+  "ref_mismatch",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -93,6 +103,10 @@ export const UNAVAILABLE_REFUSAL_CODES: readonly string[] = [
 ];
 
 export const REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+// The request's gitlab.base (gate.v1 1.5): CI_SERVER_URL as the runner sets it.
+export const GITLAB_BASE_PATTERN =
+  /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+export const GITLAB_BASE_MAX = 255;
 export const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 export const ENVIRONMENT_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
 export const PRINTABLE_PATTERN = /^[\x21-\x7e]+$/;
@@ -114,9 +128,16 @@ export interface GatePipeline {
   run_url: string | null;
 }
 
+export interface GitlabProject {
+  base: string;
+  project_id: number;
+}
+
+/** Exactly one of `repo` (a GitHub repo, pipeline token) and `gitlab` (an ID token) is set. */
 export interface GateRequest {
   schema_version: typeof SCHEMA_VERSION;
-  repo: string;
+  repo: string | null;
+  gitlab: GitlabProject | null;
   commit_sha: string;
   ref: string | null;
   pull_request: number | null;
@@ -148,6 +169,8 @@ export interface GateAnswer {
   commit_sha: string;
   environment: string;
   policy_environment: string;
+  /** The GitLab project a GitLab-hosted call gates (gate.v1 1.5); null on a GitHub answer. */
+  subject: GateSubject | null;
   /** Absent from a Control Plane before 1.4, and then read as `enforce`. */
   enforcement: Enforcement;
   state: GateState;
@@ -168,10 +191,18 @@ export interface GateAnswer {
   answered_at: string;
 }
 
+export interface GateSubject {
+  provider: "gitlab";
+  base: string;
+  project_id: number;
+  project_path: string;
+  mr_iid: number | null;
+}
+
 /** The request a refusal answers, echoed as sent (gate.v1 1.5); a guard against mix-ups. */
 export interface GateBinding {
   repo: string | null;
-  gitlab: { base: string; project_id: number } | null;
+  gitlab: GitlabProject | null;
   commit_sha: string;
   environment: string;
 }
