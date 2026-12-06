@@ -834,6 +834,8 @@ var GateClient = class {
   enforcement = null;
   // Refused for who is asking or what was sent: blocks in observe too.
   callerRefused = false;
+  // A native answer that fails validation cannot inherit observe from an earlier poll.
+  invalidNativeAnswer = false;
   // The last end came from a refusal of the deploy or from Zof being unavailable, not a verdict.
   notChecked = false;
   async run() {
@@ -844,7 +846,7 @@ var GateClient = class {
    * let the deploy go on; a refusal of the caller or the request never does.
    */
   observed(outcome) {
-    if (this.enforcement !== "observe" || this.callerRefused || outcome.exit === Exit.Pass) {
+    if (this.enforcement !== "observe" || this.callerRefused || this.invalidNativeAnswer || outcome.exit === Exit.Pass) {
       return { ...outcome, wouldExit: null };
     }
     const couldNotCheck = this.notChecked || outcome.exit === Exit.Unavailable;
@@ -949,15 +951,15 @@ var GateClient = class {
     }
     const { status } = response;
     if (status === 200 || status === 201 || status === 202) {
-      if (!parsed) return this.end(unavailable(`the answer was not JSON (HTTP ${status})`));
+      if (!parsed) return this.invalidAnswer(`the answer was not JSON (HTTP ${status})`);
       const result = parseAnswer(json);
-      if (!result.ok) return this.end(unavailable(`the answer was not valid: ${result.error}`));
+      if (!result.ok) return this.invalidAnswer(`the answer was not valid: ${result.error}`);
       const expected = status === 201 ? "final" : status === 202 ? "waiting" : result.value.state;
       if (result.value.state !== expected) {
-        return this.end(unavailable(`HTTP ${status} disagrees with the answer's state`));
+        return this.invalidAnswer(`HTTP ${status} disagrees with the answer's state`);
       }
       const wrong = mismatch(result.value, this.call.request, this.gateId);
-      if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
+      if (wrong !== null) return this.invalidAnswer(`the answer's ${wrong} does not match`);
       this.gateId = result.value.gate_id;
       this.enforcement = result.value.enforcement;
       this.notChecked = false;
@@ -986,6 +988,10 @@ var GateClient = class {
       answer: null,
       message: `${error.code}: ${error.detail}`
     });
+  }
+  invalidAnswer(message) {
+    if (this.call.request.bitbucket != null) this.invalidNativeAnswer = true;
+    return this.end(unavailable(message));
   }
   end(outcome) {
     return { kind: "end", outcome };

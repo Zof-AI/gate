@@ -296,3 +296,60 @@ it("cannot use a native answer to authorize the GitHub mirror path", async () =>
   );
   expect(r.exit).toBe(3);
 });
+
+function nativeWatching() {
+  const pass = fixture("release-gate-answer-pass-bitbucket");
+  return {
+    ...fixture("release-gate-answer-waiting"),
+    subject: pass.subject,
+    tenant_id: pass.tenant_id,
+    repo: pass.repo,
+    enforcement: "observe",
+  };
+}
+
+describe("native Watching never relaxes a later invalid answer", () => {
+  const pass = fixture("release-gate-answer-pass-bitbucket");
+  const subject = pass.subject as Record<string, unknown>;
+  it.each([
+    { subject: { ...subject, repository_uuid: "99999999-bbbb-4ccc-8ddd-eeeeeeeeeeee" } },
+    { tenant_id: "github:org:1001" },
+    { gate_id: `gate_${"2".repeat(32)}` },
+    { commit_sha: "b".repeat(40) },
+    { environment: "another-env" },
+    { subject: { ...subject, repository_uuid: REPOSITORY } },
+    { subject: null },
+    { authorization_id: null },
+    { verdict: "deny" },
+  ])("blocks invalid polled native answer %j", async (change) => {
+    const result = await run([
+      { status: 202, body: nativeWatching() },
+      { status: 200, body: { ...pass, enforcement: "observe", ...change } },
+    ]);
+    expect(result.sent).toHaveLength(2);
+    expect(result.exit).toBe(3);
+  });
+  it.each([
+    { status: 200, raw: "not JSON" },
+    { status: 202, body: pass },
+    { status: 200, body: null },
+  ])("blocks malformed/status-inconsistent polled response %j", async (reply) => {
+    const result = await run([{ status: 202, body: nativeWatching() }, reply]);
+    expect(result.sent).toHaveLength(2);
+    expect(result.exit).toBe(3);
+  });
+  it.each(["pass", "fail"])("preserves matching observe %s after waiting", async (result) => {
+    const answer = fixture(`release-gate-answer-${result}-bitbucket`);
+    const response = await run([
+      { status: 202, body: nativeWatching() },
+      { status: 200, body: { ...answer, enforcement: "observe" } },
+    ]);
+    expect(response.exit).toBe(0);
+    expect(response.sent).toHaveLength(2);
+  });
+  it("preserves the known-mode outage policy without treating it as a valid verdict", async () => {
+    const response = await run([{ status: 202, body: nativeWatching() }, { throws: true }]);
+    expect(response.exit).toBe(0);
+    expect(response.out.all()).toContain("couldn't check this deploy");
+  });
+});
