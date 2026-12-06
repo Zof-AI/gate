@@ -166,12 +166,15 @@ it("labels the native subject as Bitbucket, never GitLab", async () => {
   expect(r.out.all()).toContain(`Bitbucket repository ${REPOSITORY}`);
   expect(r.out.all()).not.toContain("GitLab project");
 });
-it.each([[], ["--json"]])("redacts native tokens in transport/error output %j", async (args) => {
-  const r = await run(
-    [{ status: 401, body: { code: "oidc_invalid", detail: `bad ${OIDC}` } }],
-    ENV,
-    args,
-  );
-  expect(r.exit).toBe(4);
-  expect(r.out.all()).not.toContain(OIDC);
-});
+it.each([{ args: [] }, { args: ["--json"] }])(
+  "redacts native tokens in transport/error output %j",
+  async ({ args }) => {
+    const r = await run(
+      [{ status: 401, body: { code: "oidc_invalid", detail: `bad ${OIDC}` } }],
+      ENV,
+      args,
+    );
+    expect(r.exit).toBe(4);
+    expect(r.out.all()).not.toContain(OIDC);
+  },
+);
