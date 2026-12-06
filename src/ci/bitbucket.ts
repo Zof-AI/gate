@@ -26,13 +26,19 @@ export const bitbucket: CiDetector = {
       pullRequest: githubRepo !== undefined ? positiveInt(env.BITBUCKET_PR_ID) : undefined,
       runId: nonEmpty(env.BITBUCKET_PIPELINE_UUID),
       runAttempt: undefined,
-      // Steps have no name variable; a rerun step gets a new UUID, so a retry is a new call.
+      // Step UUID identifies the job; native OIDC mode separately reads its run number.
       job: nonEmpty(env.BITBUCKET_STEP_UUID),
       runUrl:
         fullName !== undefined && build !== undefined
           ? `https://bitbucket.org/${fullName}/pipelines/results/${build}`
           : undefined,
       environment: nonEmpty(env.BITBUCKET_DEPLOYMENT_ENVIRONMENT),
+      bitbucket: {
+        workspaceUuid: nonEmpty(env.BITBUCKET_WORKSPACE_UUID),
+        repositoryUuid: nonEmpty(env.BITBUCKET_REPO_UUID),
+        prId: nonEmpty(env.BITBUCKET_PR_ID),
+        stepRunNumber: nonEmpty(env.BITBUCKET_STEP_RUN_NUMBER),
+      },
     };
   },
 };

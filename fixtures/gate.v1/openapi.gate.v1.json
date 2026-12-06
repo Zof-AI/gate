@@ -9,6 +9,56 @@
         ],
         "type": "string"
       },
+      "BitbucketGateSubject": {
+        "additionalProperties": false,
+        "description": "Stable subject from the verified connection and repository, never display slugs.",
+        "properties": {
+          "provider": {
+            "const": "bitbucket",
+            "title": "Provider",
+            "type": "string"
+          },
+          "repository_uuid": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Repository Uuid",
+            "type": "string"
+          },
+          "workspace_uuid": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Workspace Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "workspace_uuid",
+          "repository_uuid"
+        ],
+        "title": "BitbucketGateSubject",
+        "type": "object"
+      },
+      "BitbucketRepository": {
+        "additionalProperties": false,
+        "description": "A Bitbucket Cloud repository (gate.v1 1.8); its Pipelines OIDC token, not this body,\nproves who is asking, and both values must equal the token's.",
+        "properties": {
+          "repository_uuid": {
+            "pattern": "^(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$",
+            "title": "Repository Uuid",
+            "type": "string"
+          },
+          "workspace_uuid": {
+            "pattern": "^(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$",
+            "title": "Workspace Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_uuid",
+          "repository_uuid"
+        ],
+        "title": "BitbucketRepository",
+        "type": "object"
+      },
       "Enforcement": {
         "enum": [
           "observe",
@@ -46,8 +96,19 @@
       },
       "GateBinding": {
         "additionalProperties": false,
-        "description": "The authenticated request a refusal answers, so a client takes its mode only for its own\ncall (gate.v1 1.5); exactly one of `repo` and `gitlab`, as in the request.",
+        "description": "The authenticated request a refusal answers, so a client takes its mode only for its own\ncall (gate.v1 1.5); exactly one of `repo`, `gitlab` and `bitbucket`, as in the request.",
         "properties": {
+          "bitbucket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BitbucketRepository"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "commit_sha": {
             "title": "Commit Sha",
             "type": "string"
@@ -157,7 +218,12 @@
           "project_not_connected",
           "project_ambiguous",
           "claims_mismatch",
-          "ref_mismatch"
+          "ref_mismatch",
+          "bitbucket_oidc_audience_mismatch",
+          "bitbucket_oidc_token_reused",
+          "bitbucket_oidc_keys_pending",
+          "bitbucket_app_token_waiting",
+          "repo_not_selected"
         ],
         "title": "GateErrorCode",
         "type": "string"
@@ -544,10 +610,14 @@
                 "$ref": "#/components/schemas/GateSubject"
               },
               {
+                "$ref": "#/components/schemas/BitbucketGateSubject"
+              },
+              {
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Subject"
           },
           "tenant_id": {
             "title": "Tenant Id",
@@ -617,8 +687,17 @@
         "oneOf": [
           {
             "not": {
-              "required": [
-                "gitlab"
+              "anyOf": [
+                {
+                  "required": [
+                    "gitlab"
+                  ]
+                },
+                {
+                  "required": [
+                    "bitbucket"
+                  ]
+                }
               ]
             },
             "required": [
@@ -627,16 +706,47 @@
           },
           {
             "not": {
-              "required": [
-                "repo"
+              "anyOf": [
+                {
+                  "required": [
+                    "repo"
+                  ]
+                },
+                {
+                  "required": [
+                    "bitbucket"
+                  ]
+                }
               ]
             },
             "required": [
               "gitlab"
             ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "repo"
+                  ]
+                },
+                {
+                  "required": [
+                    "gitlab"
+                  ]
+                }
+              ]
+            },
+            "required": [
+              "bitbucket"
+            ]
           }
         ],
         "properties": {
+          "bitbucket": {
+            "$ref": "#/components/schemas/BitbucketRepository"
+          },
           "break_glass_reason": {
             "anyOf": [
               {
@@ -759,6 +869,12 @@
       }
     },
     "securitySchemes": {
+      "bitbucketOidcToken": {
+        "bearerFormat": "JWT",
+        "description": "A Bitbucket Pipelines OIDC token (`oidc: true`, RS256), for a request naming `bitbucket`. Its signature is checked against the keys of the company's Bitbucket connection's own issuer, never the token's `iss`. Its `workspaceUuid` must be the connected workspace's, and its `aud` that workspace's ARI `ari:cloud:bitbucket::workspace/<uuid>` (else `bitbucket_oidc_audience_mismatch`). The body's `workspace_uuid` and `repository_uuid` must equal the token's (else `oidc_invalid`), the repository must be one Zof checks (else `repo_not_selected`) and `commit_sha` the token's `commitSha`; `branchName` is not bound. Each token is used once, keyed by `(pipelineRunUuid, stepUuid, SHA-256 of the token)`: only a retry of the same request may send it again, else `bitbucket_oidc_token_reused`; a rerun's new token works. Until Zof can read Bitbucket, an accepted call is `503 bitbucket_app_token_waiting`.",
+        "scheme": "bearer",
+        "type": "http"
+      },
       "gitlabIdToken": {
         "bearerFormat": "JWT",
         "description": "A GitLab CI/CD ID token (`id_tokens`, RS256) whose `aud` is the Control Plane URL, for a request naming `gitlab`. Its issuer must be the base of the company's active GitLab connection and its `project_id` a project of that connection; its `sha`, `project_id`, `pipeline_id` and `job_id` must match the body. It is bound to the call it creates (`jti`): reused only to poll or replay that call, else `oidc_replayed`.",
@@ -773,9 +889,9 @@
     }
   },
   "info": {
-    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159; GitLab projects, `subject` and the GitLab ID token from v3.160; `ref_mismatch` from v3.164; the `unit_timeout` failure from v3.167). Tenant, company and account come only from the caller's credential: a pipeline token, or a GitLab project's ID token matched to the company's GitLab connection. Every company's gate starts `off`: every call is `403 gate_not_enabled` until a company admin, or Zof staff, turns it on. In `observe` answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. From 1.5 only a deploy-level or unavailable refusal names the mode, with the `binding` it answers; every other refusal blocks in observe too.",
+    "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159; GitLab projects, `subject` and the GitLab ID token from v3.160; `ref_mismatch` from v3.164; the `unit_timeout` failure from v3.167; Bitbucket repositories and the Bitbucket Pipelines OIDC token from v3.175). Tenant, company and account come only from the caller's credential: a pipeline token, a GitLab project's ID token matched to the company's GitLab connection, or a Bitbucket Pipelines OIDC token matched to the company's Bitbucket connection. Every company's gate starts `off`: every call is `403 gate_not_enabled` until a company admin, or Zof staff, turns it on. In `observe` answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. From 1.5 only a deploy-level or unavailable refusal names the mode, with the `binding` it answers; every other refusal blocks in observe too.",
     "title": "Zof Control Plane CI/CD release gate",
-    "version": "1.7"
+    "version": "1.9"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -864,7 +980,7 @@
                 }
               }
             },
-            "description": "`oidc_invalid`, `oidc_issuer_mismatch`, `oidc_replayed`, `token_expired`, `unauthorized`; CLI exit 4."
+            "description": "`bitbucket_oidc_audience_mismatch`, `bitbucket_oidc_token_reused`, `oidc_invalid`, `oidc_issuer_mismatch`, `oidc_replayed`, `token_expired`, `unauthorized`; CLI exit 4."
           },
           "403": {
             "content": {
@@ -884,7 +1000,7 @@
                 }
               }
             },
-            "description": "`not_found`, `project_not_connected`, `repo_not_found`; CLI exit 2."
+            "description": "`not_found`, `project_not_connected`, `repo_not_found`, `repo_not_selected`; CLI exit 2."
           },
           "409": {
             "content": {
@@ -942,7 +1058,7 @@
                 }
               }
             },
-            "description": "`policy_lagging`, `unavailable`, `verification_unavailable`; CLI exit 3.",
+            "description": "`bitbucket_app_token_waiting`, `bitbucket_oidc_keys_pending`, `policy_lagging`, `unavailable`, `verification_unavailable`; CLI exit 3.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -1001,7 +1117,7 @@
                 }
               }
             },
-            "description": "`oidc_invalid`, `oidc_issuer_mismatch`, `oidc_replayed`, `token_expired`, `unauthorized`; CLI exit 4."
+            "description": "`bitbucket_oidc_audience_mismatch`, `bitbucket_oidc_token_reused`, `oidc_invalid`, `oidc_issuer_mismatch`, `oidc_replayed`, `token_expired`, `unauthorized`; CLI exit 4."
           },
           "403": {
             "content": {
@@ -1021,7 +1137,7 @@
                 }
               }
             },
-            "description": "`not_found`, `project_not_connected`, `repo_not_found`; CLI exit 2."
+            "description": "`not_found`, `project_not_connected`, `repo_not_found`, `repo_not_selected`; CLI exit 2."
           },
           "422": {
             "content": {
@@ -1059,7 +1175,7 @@
                 }
               }
             },
-            "description": "`policy_lagging`, `unavailable`, `verification_unavailable`; CLI exit 3.",
+            "description": "`bitbucket_app_token_waiting`, `bitbucket_oidc_keys_pending`, `policy_lagging`, `unavailable`, `verification_unavailable`; CLI exit 3.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -1080,6 +1196,9 @@
     },
     {
       "gitlabIdToken": []
+    },
+    {
+      "bitbucketOidcToken": []
     }
   ]
 }

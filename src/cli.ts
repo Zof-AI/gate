@@ -56,6 +56,8 @@ Options:
 
 Environment: ZOF_GATE_TOKEN (required with --repo), ZOF_ID_TOKEN (GitLab CI id_tokens: gates
 the GitLab project itself), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
+BITBUCKET_STEP_OIDC_TOKEN selects draft Bitbucket mode without --repo; requires workspace/repo UUIDs.
+Bitbucket success responses are unavailable until its server response contract is defined.
 Exit codes: 0 pass, 1 blocked, 2 usage or configuration, 3 Zof unavailable, 4 token.`;
 
 // An unset or blank value means the default; a set one must be https (http only for localhost).
@@ -84,6 +86,8 @@ export async function main(
   const secrets = [
     env.ZOF_GATE_TOKEN ?? "",
     env.ZOF_ID_TOKEN ?? "",
+    env.BITBUCKET_STEP_OIDC_TOKEN ?? "",
+    env.BITBUCKET_STEP_OIDC_TOKEN?.trim() ?? "",
     env.ZOF_ID_TOKEN?.trim() ?? "",
     env.ZOF_BREAK_GLASS_TOKEN ?? "",
   ];
@@ -130,9 +134,31 @@ export async function main(
   const ci = detectCi(env, io);
   const idToken = env.ZOF_ID_TOKEN?.trim() ?? "";
   // GitLab-hosted (gate.v1 1.5): the job's ID token names the project; --repo keeps the GitHub path.
-  const mode: Mode = idToken !== "" && (v.repo ?? "").trim() === "" ? "gitlab" : "repo";
+  const bitbucketToken = env.BITBUCKET_STEP_OIDC_TOKEN?.trim() ?? "";
+  const native = (v.repo ?? "").trim() === "";
+  if (native && idToken !== "" && bitbucketToken !== "") {
+    log.line("Set only the ID token for this CI provider.");
+    return Exit.Usage;
+  }
+  const mode: Mode = !native
+    ? "repo"
+    : bitbucketToken !== ""
+      ? "bitbucket"
+      : idToken !== ""
+        ? "gitlab"
+        : "repo";
   let token: string;
-  if (mode === "gitlab") {
+  if (mode === "bitbucket") {
+    if (ci.provider !== "bitbucket") {
+      log.line("BITBUCKET_STEP_OIDC_TOKEN works only in Bitbucket Pipelines.");
+      return Exit.Usage;
+    }
+    if (!ID_TOKEN_SHAPE.test(bitbucketToken)) {
+      log.line("BITBUCKET_STEP_OIDC_TOKEN is not a Pipelines ID token (JWT).");
+      return Exit.Token;
+    }
+    token = bitbucketToken;
+  } else if (mode === "gitlab") {
     if (ci.provider !== "gitlab_ci") {
       log.line("ZOF_ID_TOKEN works only in GitLab CI; elsewhere use ZOF_GATE_TOKEN and --repo.");
       return Exit.Usage;

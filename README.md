@@ -163,3 +163,24 @@ the copy is edited or drifts from the schema version this client speaks.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Bitbucket native OIDC preparation (unreleased)
+
+This source contains a request/refusal and reviewed answer-contract reader for gate.v1 1.9. It is **not working
+native Bitbucket deployment support** and is not a published 1.3.0 release. With a Pipelines
+`oidc: true` step and no `--repo`, it sends `BITBUCKET_STEP_OIDC_TOKEN` as the bearer, and
+`BITBUCKET_WORKSPACE_UUID` / `BITBUCKET_REPO_UUID` as the subject. `BITBUCKET_PR_ID` selects
+the pull request; `BITBUCKET_STEP_RUN_NUMBER` separates step attempts. Invalid identifiers
+fail before sending. No Zof secret is required for that native mode.
+
+The copied producer contract defines a tagged, canonical workspace/repository UUID subject.
+The client accepts a matching subject only with the ordinary gate-id, commit, environment,
+verdict and authorization checks. Display slugs never establish identity. Malformed,
+foreign-tenant, missing or GitLab-shaped subjects fail closed, including in observe mode.
+Native HTTP observe refusals remain conservative until the producer runtime is integrated.
+The Control Plane still lacks the native success producer and Forge authority wiring; real
+Forge/Pipelines acceptance and the corresponding release review remain required.
+No successful native result is inferred from unit fixtures. Explicit `--repo owner/name`
+still selects the existing GitHub mirror mode with `ZOF_GATE_TOKEN`.
+
+Runner variables: [Atlassian documentation](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/).

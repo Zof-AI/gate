@@ -42,6 +42,11 @@ const BY_CODE: Record<ErrorCode, ErrorDisposition> = {
   project_ambiguous: { kind: "exit", exit: Exit.Usage },
   claims_mismatch: { kind: "exit", exit: Exit.Usage },
   ref_mismatch: { kind: "exit", exit: Exit.Usage },
+  bitbucket_oidc_audience_mismatch: { kind: "exit", exit: Exit.Token },
+  bitbucket_oidc_token_reused: { kind: "exit", exit: Exit.Token },
+  bitbucket_oidc_keys_pending: { kind: "retry" },
+  bitbucket_app_token_waiting: { kind: "retry" },
+  repo_not_selected: { kind: "exit", exit: Exit.Usage },
 };
 
 function isErrorCode(code: string): code is ErrorCode {

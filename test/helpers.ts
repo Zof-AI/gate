@@ -12,6 +12,8 @@ export function fixture(name: string): Record<string, unknown> {
 }
 
 export const ANSWER_FIXTURES = [
+  "release-gate-answer-pass-bitbucket",
+  "release-gate-answer-fail-bitbucket",
   "release-gate-answer-pass",
   "release-gate-answer-pass-baseline",
   "release-gate-answer-pass-break-glass",

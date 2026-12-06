@@ -90,10 +90,16 @@ var bitbucket = {
       pullRequest: githubRepo !== void 0 ? positiveInt(env.BITBUCKET_PR_ID) : void 0,
       runId: nonEmpty(env.BITBUCKET_PIPELINE_UUID),
       runAttempt: void 0,
-      // Steps have no name variable; a rerun step gets a new UUID, so a retry is a new call.
+      // Step UUID identifies the job; native OIDC mode separately reads its run number.
       job: nonEmpty(env.BITBUCKET_STEP_UUID),
       runUrl: fullName !== void 0 && build !== void 0 ? `https://bitbucket.org/${fullName}/pipelines/results/${build}` : void 0,
-      environment: nonEmpty(env.BITBUCKET_DEPLOYMENT_ENVIRONMENT)
+      environment: nonEmpty(env.BITBUCKET_DEPLOYMENT_ENVIRONMENT),
+      bitbucket: {
+        workspaceUuid: nonEmpty(env.BITBUCKET_WORKSPACE_UUID),
+        repositoryUuid: nonEmpty(env.BITBUCKET_REPO_UUID),
+        prId: nonEmpty(env.BITBUCKET_PR_ID),
+        stepRunNumber: nonEmpty(env.BITBUCKET_STEP_RUN_NUMBER)
+      }
     };
   }
 };
@@ -278,6 +284,7 @@ var REF_MAX = 255;
 var RUN_URL_MAX = 2048;
 var BREAK_GLASS_REASON_MAX = 500;
 var LONG_POLL_MAX_SECONDS = 20;
+var BITBUCKET_UUID_PATTERN = /^(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$/;
 
 // src/answer.ts
 var Invalid = class extends Error {
@@ -333,8 +340,24 @@ function failure(obj) {
 function enforcementOf(value) {
   return value === "observe" ? "observe" : "enforce";
 }
+function canonicalSubjectUuid(value) {
+  return typeof value === "string" && value.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+}
+function canonicalRequestUuid(value) {
+  if (!BITBUCKET_UUID_PATTERN.test(value)) return null;
+  const bare = value.startsWith("{") ? value.slice(1, -1) : value;
+  return bare.length === 36 ? bare.toLowerCase() : null;
+}
 function subjectOf(raw) {
-  if (!isObject(raw) || raw.provider !== "gitlab") return null;
+  if (!isObject(raw)) return null;
+  if (raw.provider === "bitbucket") {
+    const { workspace_uuid, repository_uuid } = raw;
+    if (Object.keys(raw).length !== 3 || !canonicalSubjectUuid(workspace_uuid) || !canonicalSubjectUuid(repository_uuid)) {
+      throw new Invalid("Bitbucket subject must contain exactly canonical UUID identity");
+    }
+    return { provider: "bitbucket", workspace_uuid, repository_uuid };
+  }
+  if (raw.provider !== "gitlab") return null;
   const { base, project_id, project_path, mr_iid } = raw;
   if (typeof base !== "string" || typeof project_path !== "string") return null;
   if (typeof project_id !== "number" || !Number.isSafeInteger(project_id) || project_id < 1) {
@@ -397,6 +420,9 @@ function answerFrom(raw) {
   };
 }
 function checkConsistent(a) {
+  if (a.subject?.provider === "bitbucket" && a.tenant_id !== `bitbucket:workspace:${a.subject.workspace_uuid}`) {
+    throw new Invalid("Bitbucket subject belongs to another tenant");
+  }
   if (a.state === "waiting" !== (a.result === "waiting")) {
     throw new Invalid("state and result disagree");
   }
@@ -429,12 +455,21 @@ function canonicalBase(base) {
   return `https://${(m[1] ?? "").toLowerCase()}${port}${m[3] ?? ""}`;
 }
 function subjectMismatch(answer, request) {
+  if (request.bitbucket != null) {
+    const s2 = answer.subject;
+    if (s2?.provider !== "bitbucket") return "subject";
+    if (s2.workspace_uuid !== canonicalRequestUuid(request.bitbucket.workspace_uuid))
+      return "subject.workspace_uuid";
+    if (s2.repository_uuid !== canonicalRequestUuid(request.bitbucket.repository_uuid))
+      return "subject.repository_uuid";
+    return null;
+  }
   if (request.gitlab === null) {
     if (answer.subject !== null) return "subject";
     return answer.repo.toLowerCase() === (request.repo ?? "").toLowerCase() ? null : "repo";
   }
   const s = answer.subject;
-  if (s === null) return "subject";
+  if (s?.provider !== "gitlab") return "subject";
   const sent = canonicalBase(request.gitlab.base);
   if (sent === null || canonicalBase(s.base) !== sent) return "subject.base";
   if (s.project_id !== request.gitlab.project_id) return "subject.project_id";
@@ -451,7 +486,7 @@ function mismatch(answer, request, gateId) {
 }
 function bindingOf(raw) {
   if (!isObject(raw)) return null;
-  const { repo, gitlab: gitlab2, commit_sha, environment } = raw;
+  const { repo, gitlab: gitlab2, bitbucket: bitbucket2, commit_sha, environment } = raw;
   if (typeof commit_sha !== "string" || typeof environment !== "string") return null;
   if (repo !== void 0 && typeof repo !== "string") return null;
   let project = null;
@@ -461,8 +496,24 @@ function bindingOf(raw) {
     if (typeof base !== "string" || typeof project_id !== "number") return null;
     project = { base, project_id };
   }
-  if (repo === void 0 === (project === null)) return null;
-  return { repo: repo ?? null, gitlab: project, commit_sha, environment };
+  let repository = null;
+  if (bitbucket2 !== void 0) {
+    if (!isObject(bitbucket2) || typeof bitbucket2.workspace_uuid !== "string" || typeof bitbucket2.repository_uuid !== "string")
+      return null;
+    repository = {
+      workspace_uuid: bitbucket2.workspace_uuid,
+      repository_uuid: bitbucket2.repository_uuid
+    };
+  }
+  if (Number(repo !== void 0) + Number(project !== null) + Number(repository !== null) !== 1)
+    return null;
+  return {
+    repo: repo ?? null,
+    gitlab: project,
+    ...repository === null ? {} : { bitbucket: repository },
+    commit_sha,
+    environment
+  };
 }
 function parseError(raw) {
   if (!isObject(raw)) return null;
@@ -473,7 +524,7 @@ function parseError(raw) {
 }
 function bindingMatches(binding, request) {
   if (binding === null) return false;
-  const sameSubject = request.gitlab === null ? binding.gitlab === null && binding.repo === request.repo : binding.repo === null && binding.gitlab?.base === request.gitlab.base && binding.gitlab.project_id === request.gitlab.project_id;
+  const sameSubject = request.bitbucket != null ? binding.repo === null && binding.gitlab === null && binding.bitbucket?.workspace_uuid === request.bitbucket.workspace_uuid && binding.bitbucket.repository_uuid === request.bitbucket.repository_uuid : binding.bitbucket == null && (request.gitlab === null ? binding.gitlab === null && binding.repo === request.repo : binding.repo === null && binding.gitlab?.base === request.gitlab.base && binding.gitlab.project_id === request.gitlab.project_id);
   return sameSubject && binding.commit_sha === request.commit_sha && binding.environment === request.environment;
 }
 
@@ -514,7 +565,12 @@ var BY_CODE = {
   project_not_connected: { kind: "exit", exit: Exit.Usage },
   project_ambiguous: { kind: "exit", exit: Exit.Usage },
   claims_mismatch: { kind: "exit", exit: Exit.Usage },
-  ref_mismatch: { kind: "exit", exit: Exit.Usage }
+  ref_mismatch: { kind: "exit", exit: Exit.Usage },
+  bitbucket_oidc_audience_mismatch: { kind: "exit", exit: Exit.Token },
+  bitbucket_oidc_token_reused: { kind: "exit", exit: Exit.Token },
+  bitbucket_oidc_keys_pending: { kind: "retry" },
+  bitbucket_app_token_waiting: { kind: "retry" },
+  repo_not_selected: { kind: "exit", exit: Exit.Usage }
 };
 function isErrorCode(code) {
   return Object.hasOwn(BY_CODE, code);
@@ -540,6 +596,7 @@ var WAITING = {
   approval: "Waiting for approval"
 };
 function subjectLabel(request) {
+  if (request.bitbucket != null) return `Bitbucket repository ${request.bitbucket.repository_uuid}`;
   return request.repo ?? `GitLab project ${request.gitlab?.project_id ?? "?"}`;
 }
 function headline(request, ci) {
@@ -615,6 +672,24 @@ function pick(flag, detected) {
   return f !== void 0 && f !== "" ? f : detected;
 }
 function subjectOf2(flags, ci, mode) {
+  if (mode === "bitbucket") {
+    const workspace_uuid = ci.bitbucket?.workspaceUuid;
+    const repository_uuid = ci.bitbucket?.repositoryUuid;
+    if (workspace_uuid === void 0 || !BITBUCKET_UUID_PATTERN.test(workspace_uuid))
+      return { ok: false, error: "BITBUCKET_WORKSPACE_UUID must be the workspace UUID." };
+    if (repository_uuid === void 0 || !BITBUCKET_UUID_PATTERN.test(repository_uuid))
+      return { ok: false, error: "BITBUCKET_REPO_UUID must be the repository UUID." };
+    const pr = ci.bitbucket?.prId;
+    if (pr !== void 0 && positiveInt(pr) === void 0)
+      return { ok: false, error: "BITBUCKET_PR_ID must be a positive pull request number." };
+    return {
+      ok: true,
+      repo: null,
+      gitlab: null,
+      bitbucket: { workspace_uuid, repository_uuid },
+      pullRequest: positiveInt(pr) ?? null
+    };
+  }
   if (mode === "gitlab") {
     const base = ci.gitlab?.base;
     if (base === void 0 || base.length > GITLAB_BASE_MAX || !GITLAB_BASE_PATTERN.test(base)) {
@@ -667,10 +742,14 @@ function buildRequest(flags, ci, mode = "repo") {
   if (reason2 !== null && (reason2.trim() === "" || reason2.length > BREAK_GLASS_REASON_MAX)) {
     return { ok: false, error: "--break-glass needs a reason of 1-500 characters." };
   }
+  const stepAttempt = mode === "bitbucket" ? ci.bitbucket?.stepRunNumber : void 0;
+  if (stepAttempt !== void 0 && positiveInt(stepAttempt) === void 0)
+    return { ok: false, error: "BITBUCKET_STEP_RUN_NUMBER must be a positive safe integer." };
   const request = {
     schema_version: SCHEMA_VERSION,
     repo: subject.repo,
     gitlab: subject.gitlab,
+    ...subject.bitbucket === void 0 ? {} : { bitbucket: subject.bitbucket },
     commit_sha: commit,
     ref,
     pull_request: pullRequest,
@@ -678,7 +757,7 @@ function buildRequest(flags, ci, mode = "repo") {
     pipeline: {
       provider: ci.provider,
       run_id: runId,
-      run_attempt: ci.runAttempt ?? 1,
+      run_attempt: positiveInt(stepAttempt) ?? ci.runAttempt ?? 1,
       job: normaliseJob(ci.job ?? DEFAULT_JOB),
       run_url: runUrl
     },
@@ -687,12 +766,23 @@ function buildRequest(flags, ci, mode = "repo") {
   return { ok: true, request, key: idempotencyKey(request) };
 }
 function requestBody(request) {
-  const { schema_version, repo, gitlab: gitlab2, ref, pull_request, break_glass_reason, pipeline, ...rest } = request;
+  const {
+    schema_version,
+    repo,
+    gitlab: gitlab2,
+    bitbucket: bitbucket2,
+    ref,
+    pull_request,
+    break_glass_reason,
+    pipeline,
+    ...rest
+  } = request;
   const { run_url, ...pipe } = pipeline;
   return JSON.stringify({
     schema_version,
     ...repo === null ? {} : { repo },
     ...gitlab2 === null ? {} : { gitlab: gitlab2 },
+    ...bitbucket2 == null ? {} : { bitbucket: bitbucket2 },
     ...rest,
     ...ref === null ? {} : { ref },
     ...pull_request === null ? {} : { pull_request },
@@ -744,6 +834,8 @@ var GateClient = class {
   enforcement = null;
   // Refused for who is asking or what was sent: blocks in observe too.
   callerRefused = false;
+  // A native answer that fails validation cannot inherit observe from an earlier poll.
+  invalidNativeAnswer = false;
   // The last end came from a refusal of the deploy or from Zof being unavailable, not a verdict.
   notChecked = false;
   async run() {
@@ -754,7 +846,7 @@ var GateClient = class {
    * let the deploy go on; a refusal of the caller or the request never does.
    */
   observed(outcome) {
-    if (this.enforcement !== "observe" || this.callerRefused || outcome.exit === Exit.Pass) {
+    if (this.enforcement !== "observe" || this.callerRefused || this.invalidNativeAnswer || outcome.exit === Exit.Pass) {
       return { ...outcome, wouldExit: null };
     }
     const couldNotCheck = this.notChecked || outcome.exit === Exit.Unavailable;
@@ -859,15 +951,15 @@ var GateClient = class {
     }
     const { status } = response;
     if (status === 200 || status === 201 || status === 202) {
-      if (!parsed) return this.end(unavailable(`the answer was not JSON (HTTP ${status})`));
+      if (!parsed) return this.invalidAnswer(`the answer was not JSON (HTTP ${status})`);
       const result = parseAnswer(json);
-      if (!result.ok) return this.end(unavailable(`the answer was not valid: ${result.error}`));
+      if (!result.ok) return this.invalidAnswer(`the answer was not valid: ${result.error}`);
       const expected = status === 201 ? "final" : status === 202 ? "waiting" : result.value.state;
       if (result.value.state !== expected) {
-        return this.end(unavailable(`HTTP ${status} disagrees with the answer's state`));
+        return this.invalidAnswer(`HTTP ${status} disagrees with the answer's state`);
       }
       const wrong = mismatch(result.value, this.call.request, this.gateId);
-      if (wrong !== null) return this.end(unavailable(`the answer's ${wrong} does not match`));
+      if (wrong !== null) return this.invalidAnswer(`the answer's ${wrong} does not match`);
       this.gateId = result.value.gate_id;
       this.enforcement = result.value.enforcement;
       this.notChecked = false;
@@ -881,7 +973,7 @@ var GateClient = class {
     const outage = error !== null && UNAVAILABLE_REFUSAL_CODES.includes(error.code);
     if (error !== null && !deployLevel && !outage) {
       this.callerRefused = true;
-    } else if (error?.enforcement && bindingMatches(error.binding, this.call.request)) {
+    } else if (this.call.request.bitbucket == null && error?.enforcement && bindingMatches(error.binding, this.call.request)) {
       this.enforcement = error.enforcement;
     }
     this.notChecked = deployLevel || outage;
@@ -896,6 +988,10 @@ var GateClient = class {
       answer: null,
       message: `${error.code}: ${error.detail}`
     });
+  }
+  invalidAnswer(message) {
+    if (this.call.request.bitbucket != null) this.invalidNativeAnswer = true;
+    return this.end(unavailable(message));
   }
   end(outcome) {
     return { kind: "end", outcome };
@@ -963,6 +1059,8 @@ Options:
 
 Environment: ZOF_GATE_TOKEN (required with --repo), ZOF_ID_TOKEN (GitLab CI id_tokens: gates
 the GitLab project itself), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
+BITBUCKET_STEP_OIDC_TOKEN selects draft Bitbucket mode without --repo; requires workspace/repo UUIDs.
+Bitbucket success responses are unavailable until its server response contract is defined.
 Exit codes: 0 pass, 1 blocked, 2 usage or configuration, 3 Zof unavailable, 4 token.`;
 function apiUrl(value) {
   if (value === void 0 || value.trim() === "") return DEFAULT_API_URL;
@@ -982,6 +1080,8 @@ async function main(argv, env, io, deps) {
   const secrets = [
     env.ZOF_GATE_TOKEN ?? "",
     env.ZOF_ID_TOKEN ?? "",
+    env.BITBUCKET_STEP_OIDC_TOKEN ?? "",
+    env.BITBUCKET_STEP_OIDC_TOKEN?.trim() ?? "",
     env.ZOF_ID_TOKEN?.trim() ?? "",
     env.ZOF_BREAK_GLASS_TOKEN ?? ""
   ];
@@ -1023,9 +1123,25 @@ async function main(argv, env, io, deps) {
   }
   const ci = detectCi(env, io);
   const idToken = env.ZOF_ID_TOKEN?.trim() ?? "";
-  const mode = idToken !== "" && (v.repo ?? "").trim() === "" ? "gitlab" : "repo";
+  const bitbucketToken = env.BITBUCKET_STEP_OIDC_TOKEN?.trim() ?? "";
+  const native = (v.repo ?? "").trim() === "";
+  if (native && idToken !== "" && bitbucketToken !== "") {
+    log.line("Set only the ID token for this CI provider.");
+    return Exit.Usage;
+  }
+  const mode = !native ? "repo" : bitbucketToken !== "" ? "bitbucket" : idToken !== "" ? "gitlab" : "repo";
   let token;
-  if (mode === "gitlab") {
+  if (mode === "bitbucket") {
+    if (ci.provider !== "bitbucket") {
+      log.line("BITBUCKET_STEP_OIDC_TOKEN works only in Bitbucket Pipelines.");
+      return Exit.Usage;
+    }
+    if (!ID_TOKEN_SHAPE.test(bitbucketToken)) {
+      log.line("BITBUCKET_STEP_OIDC_TOKEN is not a Pipelines ID token (JWT).");
+      return Exit.Token;
+    }
+    token = bitbucketToken;
+  } else if (mode === "gitlab") {
     if (ci.provider !== "gitlab_ci") {
       log.line("ZOF_ID_TOKEN works only in GitLab CI; elsewhere use ZOF_GATE_TOKEN and --repo.");
       return Exit.Usage;

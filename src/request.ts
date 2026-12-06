@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { CiContext } from "./ci/index.js";
+import { positiveInt } from "./ci/types.js";
 import {
+  BITBUCKET_UUID_PATTERN,
+  type BitbucketRepository,
   BREAK_GLASS_REASON_MAX,
   COMMIT_PATTERN,
   ENVIRONMENT_PATTERN,
@@ -30,8 +33,8 @@ export interface RequestFlags {
   breakGlassReason?: string | undefined;
 }
 
-/** `repo`: a GitHub repo with a Zof token. `gitlab`: the GitLab project, with its ID token. */
-export type Mode = "repo" | "gitlab";
+/** GitHub uses a Zof token; native GitLab and Bitbucket modes use their runner ID tokens. */
+export type Mode = "repo" | "gitlab" | "bitbucket";
 
 export type Built = { ok: true; request: GateRequest; key: string } | { ok: false; error: string };
 
@@ -58,10 +61,34 @@ function pick(flag: string | undefined, detected: string | undefined): string | 
 }
 
 type Subject =
-  | { ok: true; repo: string | null; gitlab: GitlabProject | null; pullRequest: number | null }
+  | {
+      ok: true;
+      repo: string | null;
+      gitlab: GitlabProject | null;
+      bitbucket?: BitbucketRepository;
+      pullRequest: number | null;
+    }
   | { ok: false; error: string };
 
 function subjectOf(flags: RequestFlags, ci: CiContext, mode: Mode): Subject {
+  if (mode === "bitbucket") {
+    const workspace_uuid = ci.bitbucket?.workspaceUuid;
+    const repository_uuid = ci.bitbucket?.repositoryUuid;
+    if (workspace_uuid === undefined || !BITBUCKET_UUID_PATTERN.test(workspace_uuid))
+      return { ok: false, error: "BITBUCKET_WORKSPACE_UUID must be the workspace UUID." };
+    if (repository_uuid === undefined || !BITBUCKET_UUID_PATTERN.test(repository_uuid))
+      return { ok: false, error: "BITBUCKET_REPO_UUID must be the repository UUID." };
+    const pr = ci.bitbucket?.prId;
+    if (pr !== undefined && positiveInt(pr) === undefined)
+      return { ok: false, error: "BITBUCKET_PR_ID must be a positive pull request number." };
+    return {
+      ok: true,
+      repo: null,
+      gitlab: null,
+      bitbucket: { workspace_uuid, repository_uuid },
+      pullRequest: positiveInt(pr) ?? null,
+    };
+  }
   if (mode === "gitlab") {
     const base = ci.gitlab?.base;
     if (base === undefined || base.length > GITLAB_BASE_MAX || !GITLAB_BASE_PATTERN.test(base)) {
@@ -124,10 +151,14 @@ export function buildRequest(flags: RequestFlags, ci: CiContext, mode: Mode = "r
     return { ok: false, error: "--break-glass needs a reason of 1-500 characters." };
   }
 
+  const stepAttempt = mode === "bitbucket" ? ci.bitbucket?.stepRunNumber : undefined;
+  if (stepAttempt !== undefined && positiveInt(stepAttempt) === undefined)
+    return { ok: false, error: "BITBUCKET_STEP_RUN_NUMBER must be a positive safe integer." };
   const request: GateRequest = {
     schema_version: SCHEMA_VERSION,
     repo: subject.repo,
     gitlab: subject.gitlab,
+    ...(subject.bitbucket === undefined ? {} : { bitbucket: subject.bitbucket }),
     commit_sha: commit,
     ref,
     pull_request: pullRequest,
@@ -135,7 +166,7 @@ export function buildRequest(flags: RequestFlags, ci: CiContext, mode: Mode = "r
     pipeline: {
       provider: ci.provider,
       run_id: runId,
-      run_attempt: ci.runAttempt ?? 1,
+      run_attempt: positiveInt(stepAttempt) ?? ci.runAttempt ?? 1,
       job: normaliseJob(ci.job ?? DEFAULT_JOB),
       run_url: runUrl,
     },
@@ -146,14 +177,24 @@ export function buildRequest(flags: RequestFlags, ci: CiContext, mode: Mode = "r
 
 /** The JSON body sent; optional fields are left out rather than sent as null. */
 export function requestBody(request: GateRequest): string {
-  const { schema_version, repo, gitlab, ref, pull_request, break_glass_reason, pipeline, ...rest } =
-    request;
+  const {
+    schema_version,
+    repo,
+    gitlab,
+    bitbucket,
+    ref,
+    pull_request,
+    break_glass_reason,
+    pipeline,
+    ...rest
+  } = request;
   const { run_url, ...pipe } = pipeline;
   // The key order of a GitHub-repo body is unchanged from 1.1.0.
   return JSON.stringify({
     schema_version,
     ...(repo === null ? {} : { repo }),
     ...(gitlab === null ? {} : { gitlab }),
+    ...(bitbucket == null ? {} : { bitbucket }),
     ...rest,
     ...(ref === null ? {} : { ref }),
     ...(pull_request === null ? {} : { pull_request }),

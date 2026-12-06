@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.7";
+export const CONTRACT_REVISION = "1.9";
 
 export const PROVIDERS = [
   "github_actions",
@@ -75,6 +75,11 @@ export const ERROR_CODES = [
   "project_ambiguous",
   "claims_mismatch",
   "ref_mismatch",
+  "bitbucket_oidc_audience_mismatch",
+  "bitbucket_oidc_token_reused",
+  "bitbucket_oidc_keys_pending",
+  "bitbucket_app_token_waiting",
+  "repo_not_selected",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -128,16 +133,25 @@ export interface GatePipeline {
   run_url: string | null;
 }
 
+export const BITBUCKET_UUID_PATTERN =
+  /^(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$/;
+
+export interface BitbucketRepository {
+  workspace_uuid: string;
+  repository_uuid: string;
+}
+
 export interface GitlabProject {
   base: string;
   project_id: number;
 }
 
-/** Exactly one of `repo` (a GitHub repo, pipeline token) and `gitlab` (an ID token) is set. */
+/** Exactly one of the GitHub, GitLab or Bitbucket repository subjects is set. */
 export interface GateRequest {
   schema_version: typeof SCHEMA_VERSION;
   repo: string | null;
   gitlab: GitlabProject | null;
+  bitbucket?: BitbucketRepository | null;
   commit_sha: string;
   ref: string | null;
   pull_request: number | null;
@@ -169,8 +183,8 @@ export interface GateAnswer {
   commit_sha: string;
   environment: string;
   policy_environment: string;
-  /** The GitLab project a GitLab-hosted call gates (gate.v1 1.5); null on a GitHub answer. */
-  subject: GateSubject | null;
+  /** Stable native provider identity; null on a GitHub answer. */
+  subject: GateSubject | BitbucketGateSubject | null;
   /** Absent from a Control Plane before 1.4, and then read as `enforce`. */
   enforcement: Enforcement;
   state: GateState;
@@ -199,10 +213,17 @@ export interface GateSubject {
   mr_iid: number | null;
 }
 
+export interface BitbucketGateSubject {
+  provider: "bitbucket";
+  workspace_uuid: string;
+  repository_uuid: string;
+}
+
 /** The request a refusal answers, echoed as sent (gate.v1 1.5); a guard against mix-ups. */
 export interface GateBinding {
   repo: string | null;
   gitlab: GitlabProject | null;
+  bitbucket?: BitbucketRepository | null;
   commit_sha: string;
   environment: string;
 }

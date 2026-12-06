@@ -1,0 +1,18 @@
+{
+  "bitbucket": {
+    "repository_uuid": "{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}",
+    "workspace_uuid": "{11111111-2222-4333-8444-555555555555}"
+  },
+  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "environment": "prod-eu",
+  "pipeline": {
+    "job": "zof-gate-prod-eu",
+    "provider": "bitbucket",
+    "run_attempt": 1,
+    "run_id": "{20000000-0000-4000-8000-000000000002}",
+    "run_url": "https://bitbucket.org/example-workspace/shop/pipelines/results/12"
+  },
+  "pull_request": 7,
+  "ref": "main",
+  "schema_version": 1
+}

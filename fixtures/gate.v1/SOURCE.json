@@ -1,14 +1,18 @@
 {
   "contract": "gate.v1",
   "schema_version": 1,
-  "openapi_version": "1.7",
+  "openapi_version": "1.9",
   "source_repo": "Zof-AI/control_plane",
-  "source_ref": "21f117ddc2037e1972b047da9c6632ba52dc2897",
-  "source_commit": "21f117ddc2037e1972b047da9c6632ba52dc2897",
+  "source_ref": "665a2a5a26e932dc82fcfe21efc34c82fa034cd4",
+  "source_commit": "665a2a5a26e932dc82fcfe21efc34c82fa034cd4",
   "files": {
     "fixtures/release-gate-answer-expired.v1.json": {
       "source": "fixtures/control/release-gate-answer-expired.v1.json",
       "sha256": "c0a77118429667ae54740798faf2cd1134ae5fa501084c7a8902719db9feea58"
+    },
+    "fixtures/release-gate-answer-fail-bitbucket.v1.json": {
+      "source": "fixtures/control/release-gate-answer-fail-bitbucket.v1.json",
+      "sha256": "4b22c4e73cab444bc9be4b5dc87cbe321e124506defd7ae8b7657076dec711fa"
     },
     "fixtures/release-gate-answer-fail-observe-gitlab.v1.json": {
       "source": "fixtures/control/release-gate-answer-fail-observe-gitlab.v1.json",
@@ -26,6 +30,10 @@
       "source": "fixtures/control/release-gate-answer-pass-baseline.v1.json",
       "sha256": "cdb3c48ac41e7a9abf45f14c4c2222999d2c4c0452f8044bb2c35f8f3a4b1ddf"
     },
+    "fixtures/release-gate-answer-pass-bitbucket.v1.json": {
+      "source": "fixtures/control/release-gate-answer-pass-bitbucket.v1.json",
+      "sha256": "4f1527ab82c290695134d52765c27de6d326b5d1207128b95c45e21698127594"
+    },
     "fixtures/release-gate-answer-pass-break-glass.v1.json": {
       "source": "fixtures/control/release-gate-answer-pass-break-glass.v1.json",
       "sha256": "db147985bb8cfbaf4bebde85b1b70b9f63097880beb4669868ca0e1330147ece"
@@ -37,6 +45,10 @@
     "fixtures/release-gate-answer-waiting.v1.json": {
       "source": "fixtures/control/release-gate-answer-waiting.v1.json",
       "sha256": "bd0f1bd2aea9ce90a7cc41ae2670ed129fceaaf8b963aa872fec67cea6864b1d"
+    },
+    "fixtures/release-gate-request-bitbucket.v1.json": {
+      "source": "fixtures/control/release-gate-request-bitbucket.v1.json",
+      "sha256": "fe758c768fd64bd11b76746b4ea9fdbad838004007560c5277b55b158126390d"
     },
     "fixtures/release-gate-request-break-glass.v1.json": {
       "source": "fixtures/control/release-gate-request-break-glass.v1.json",
@@ -52,15 +64,15 @@
     },
     "openapi.gate.v1.json": {
       "source": "docs/openapi/gate.v1.json",
-      "sha256": "a13de70e16fa593fd6c1a8760279ca0d2a5272f8c0ec5af0e07a50535355ca3d"
+      "sha256": "0534d01e885faf34ba58a21e6e806138d491f00e348717f0306cf96f93b08c7a"
     },
     "schemas/release_gate.v1.json": {
       "source": "docs/schemas/release_gate.v1.json",
-      "sha256": "2e09ba1889d505ea34cff502ce93ac8134b3e465c74d7d6a1ecbe37b05babc3f"
+      "sha256": "98a00264600efa6f166cf6dd1d21a031e9d096ed7ced039618080b840148dc80"
     },
     "schemas/release_gate_request.v1.json": {
       "source": "docs/schemas/release_gate_request.v1.json",
-      "sha256": "023d2821d16b67d29ac66756e80ab8c3a5fce254ec95b8040675cd0377f4b322"
+      "sha256": "209f67c424b9d72ca12d85287b65a50fbdae97e6446611cd4b1f200a24603a23"
     }
   }
 }
