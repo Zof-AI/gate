@@ -7,8 +7,9 @@ const WAITING: Record<string, string> = {
   approval: "Waiting for approval",
 };
 
-/** What the call gates: the GitHub repo, or the GitLab project by its ID. */
+/** Display identifiers only; response authority is checked separately. */
 export function subjectLabel(request: GateRequest): string {
+  if (request.bitbucket != null) return `Bitbucket repository ${request.bitbucket.repository_uuid}`;
   return request.repo ?? `GitLab project ${request.gitlab?.project_id ?? "?"}`;
 }
 

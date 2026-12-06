@@ -569,6 +569,7 @@ var WAITING = {
   approval: "Waiting for approval"
 };
 function subjectLabel(request) {
+  if (request.bitbucket != null) return `Bitbucket repository ${request.bitbucket.repository_uuid}`;
   return request.repo ?? `GitLab project ${request.gitlab?.project_id ?? "?"}`;
 }
 function headline(request, ci) {
