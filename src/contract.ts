@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.8";
+export const CONTRACT_REVISION = "1.9";
 
 export const PROVIDERS = [
   "github_actions",
@@ -183,8 +183,8 @@ export interface GateAnswer {
   commit_sha: string;
   environment: string;
   policy_environment: string;
-  /** The GitLab project a GitLab-hosted call gates (gate.v1 1.5); null on a GitHub answer. */
-  subject: GateSubject | null;
+  /** Stable native provider identity; null on a GitHub answer. */
+  subject: GateSubject | BitbucketGateSubject | null;
   /** Absent from a Control Plane before 1.4, and then read as `enforce`. */
   enforcement: Enforcement;
   state: GateState;
@@ -211,6 +211,12 @@ export interface GateSubject {
   project_id: number;
   project_path: string;
   mr_iid: number | null;
+}
+
+export interface BitbucketGateSubject {
+  provider: "bitbucket";
+  workspace_uuid: string;
+  repository_uuid: string;
 }
 
 /** The request a refusal answers, echoed as sent (gate.v1 1.5); a guard against mix-ups. */

@@ -95,7 +95,7 @@ describe("Bitbucket native request preparation", () => {
     expect(r.sent).toHaveLength(0);
   });
 });
-describe("Bitbucket fail-closed pending producer response contract", () => {
+describe("Bitbucket unbound answers and caller refusals", () => {
   it.each([
     "release-gate-answer-pass",
     "release-gate-answer-pass-baseline",
@@ -178,3 +178,121 @@ it.each([{ args: [] }, { args: ["--json"] }])(
     expect(r.out.all()).not.toContain(OIDC);
   },
 );
+
+// Actual producer fixtures describe shape; the transport is deliberately synthetic.
+describe("reviewed Bitbucket answer identity", () => {
+  it.each([
+    { name: "release-gate-answer-pass-bitbucket", exit: 0 },
+    { name: "release-gate-answer-fail-bitbucket", exit: 1 },
+  ])("reads producer $name", async ({ name, exit }) => {
+    const r = await run([{ status: 201, body: fixture(name) }]);
+    expect(r.exit).toBe(exit);
+    expect(r.sent).toHaveLength(1);
+  });
+  it("canonicalizes only the sent UUIDs and ignores display renames", async () => {
+    const r = await run(
+      [
+        {
+          status: 201,
+          body: {
+            ...fixture("release-gate-answer-pass-bitbucket"),
+            repo: "renamed-workspace/new-display",
+          },
+        },
+      ],
+      {
+        ...ENV,
+        BITBUCKET_WORKSPACE_UUID: WORKSPACE.toUpperCase(),
+        BITBUCKET_REPO_UUID: REPOSITORY.toUpperCase(),
+      },
+    );
+    expect(r.exit).toBe(0);
+  });
+  it("retains a valid native observe verdict's ordinary mode", async () => {
+    const r = await run([
+      {
+        status: 201,
+        body: { ...fixture("release-gate-answer-fail-bitbucket"), enforcement: "observe" },
+      },
+    ]);
+    expect(r.exit).toBe(0);
+    expect(r.out.all()).toContain("observe");
+  });
+  it.each([
+    { subject: null },
+    {
+      subject: {
+        provider: "gitlab",
+        base: "https://gitlab.example",
+        project_id: 42,
+        project_path: "same/display",
+      },
+    },
+    { tenant_id: "github:org:1001" },
+    { environment: "another-env" },
+    { commit_sha: "b".repeat(40) },
+    { authorization_id: null },
+    { verdict: "deny" },
+  ])("refuses an inconsistent or foreign native answer %j", async (change) => {
+    const r = await run([
+      { status: 201, body: { ...fixture("release-gate-answer-pass-bitbucket"), ...change } },
+    ]);
+    expect(r.exit).toBe(3);
+  });
+  it.each([
+    { workspace_uuid: "99999999-2222-4333-8444-555555555555" },
+    { repository_uuid: "99999999-bbbb-4ccc-8ddd-eeeeeeeeeeee" },
+    { repository_uuid: REPOSITORY },
+    { repository_uuid: REPOSITORY.slice(1, -1).toUpperCase() },
+    { repository_uuid: `${REPOSITORY.slice(1, -1)}\n` },
+    { project_id: 42 },
+    { provider: "Bitbucket" },
+  ])("never repairs a malformed or foreign successful subject %j", async (change) => {
+    const answer = fixture("release-gate-answer-pass-bitbucket");
+    const r = await run([
+      {
+        status: 201,
+        body: { ...answer, subject: { ...(answer.subject as Record<string, unknown>), ...change } },
+      },
+    ]);
+    expect(r.exit).toBe(3);
+  });
+});
+
+it("keeps the native gate id bound while polling", async () => {
+  const pass = fixture("release-gate-answer-pass-bitbucket");
+  const waiting = {
+    ...fixture("release-gate-answer-waiting"),
+    subject: pass.subject,
+    tenant_id: pass.tenant_id,
+    repo: pass.repo,
+  };
+  const good = await run([
+    { status: 202, body: waiting },
+    { status: 200, body: pass },
+  ]);
+  expect(good.exit).toBe(0);
+  expect(good.sent).toHaveLength(2);
+  expect(good.sent[1]?.method).toBe("GET");
+  const wrong = await run([
+    { status: 202, body: waiting },
+    {
+      status: 200,
+      body: {
+        ...pass,
+        gate_id: `gate_${"2".repeat(32)}`,
+      },
+    },
+  ]);
+  expect(wrong.exit).toBe(3);
+  expect(wrong.sent).toHaveLength(2);
+});
+
+it("cannot use a native answer to authorize the GitHub mirror path", async () => {
+  const r = await run(
+    [{ status: 201, body: fixture("release-gate-answer-pass-bitbucket") }],
+    { ...ENV, ZOF_GATE_TOKEN: TOKEN },
+    ["--repo", "example-workspace/shop"],
+  );
+  expect(r.exit).toBe(3);
+});

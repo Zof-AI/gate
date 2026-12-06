@@ -340,8 +340,24 @@ function failure(obj) {
 function enforcementOf(value) {
   return value === "observe" ? "observe" : "enforce";
 }
+function canonicalSubjectUuid(value) {
+  return typeof value === "string" && value.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+}
+function canonicalRequestUuid(value) {
+  if (!BITBUCKET_UUID_PATTERN.test(value)) return null;
+  const bare = value.startsWith("{") ? value.slice(1, -1) : value;
+  return bare.length === 36 ? bare.toLowerCase() : null;
+}
 function subjectOf(raw) {
-  if (!isObject(raw) || raw.provider !== "gitlab") return null;
+  if (!isObject(raw)) return null;
+  if (raw.provider === "bitbucket") {
+    const { workspace_uuid, repository_uuid } = raw;
+    if (Object.keys(raw).length !== 3 || !canonicalSubjectUuid(workspace_uuid) || !canonicalSubjectUuid(repository_uuid)) {
+      throw new Invalid("Bitbucket subject must contain exactly canonical UUID identity");
+    }
+    return { provider: "bitbucket", workspace_uuid, repository_uuid };
+  }
+  if (raw.provider !== "gitlab") return null;
   const { base, project_id, project_path, mr_iid } = raw;
   if (typeof base !== "string" || typeof project_path !== "string") return null;
   if (typeof project_id !== "number" || !Number.isSafeInteger(project_id) || project_id < 1) {
@@ -404,6 +420,9 @@ function answerFrom(raw) {
   };
 }
 function checkConsistent(a) {
+  if (a.subject?.provider === "bitbucket" && a.tenant_id !== `bitbucket:workspace:${a.subject.workspace_uuid}`) {
+    throw new Invalid("Bitbucket subject belongs to another tenant");
+  }
   if (a.state === "waiting" !== (a.result === "waiting")) {
     throw new Invalid("state and result disagree");
   }
@@ -436,13 +455,21 @@ function canonicalBase(base) {
   return `https://${(m[1] ?? "").toLowerCase()}${port}${m[3] ?? ""}`;
 }
 function subjectMismatch(answer, request) {
-  if (request.bitbucket != null) return "subject.bitbucket (response contract unavailable)";
+  if (request.bitbucket != null) {
+    const s2 = answer.subject;
+    if (s2?.provider !== "bitbucket") return "subject";
+    if (s2.workspace_uuid !== canonicalRequestUuid(request.bitbucket.workspace_uuid))
+      return "subject.workspace_uuid";
+    if (s2.repository_uuid !== canonicalRequestUuid(request.bitbucket.repository_uuid))
+      return "subject.repository_uuid";
+    return null;
+  }
   if (request.gitlab === null) {
     if (answer.subject !== null) return "subject";
     return answer.repo.toLowerCase() === (request.repo ?? "").toLowerCase() ? null : "repo";
   }
   const s = answer.subject;
-  if (s === null) return "subject";
+  if (s?.provider !== "gitlab") return "subject";
   const sent = canonicalBase(request.gitlab.base);
   if (sent === null || canonicalBase(s.base) !== sent) return "subject.base";
   if (s.project_id !== request.gitlab.project_id) return "subject.project_id";

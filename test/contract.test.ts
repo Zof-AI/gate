@@ -57,7 +57,7 @@ describe("gate.v1 contract copy", () => {
       const text = readFileSync(new URL(`../fixtures/gate.v1/${path}`, import.meta.url));
       expect(createHash("sha256").update(text).digest("hex"), path).toBe(sha256);
     }
-    expect(Object.keys(manifest.files)).toHaveLength(15);
+    expect(Object.keys(manifest.files)).toHaveLength(17);
   });
 
   it("is the schema version and contract revision this client speaks", () => {

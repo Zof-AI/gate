@@ -1,6 +1,7 @@
 import {
   BASES,
   type Basis,
+  BITBUCKET_UUID_PATTERN,
   type Enforcement,
   GATE_ID_PATTERN,
   GATE_RESULTS,
@@ -13,7 +14,6 @@ import {
   type GateRequest,
   type GateResult,
   type GateState,
-  type GateSubject,
   GITLAB_BASE_PATTERN,
   SCHEMA_VERSION,
 } from "./contract.js";
@@ -86,9 +86,35 @@ function enforcementOf(value: unknown): Enforcement {
   return value === "observe" ? "observe" : "enforce";
 }
 
-// An unreadable subject is no subject: a GitLab request then has nothing to bind on (exit 3).
-function subjectOf(raw: unknown): GateSubject | null {
-  if (!isObject(raw) || raw.provider !== "gitlab") return null;
+function canonicalSubjectUuid(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length === 36 &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+  );
+}
+
+function canonicalRequestUuid(value: string): string | null {
+  if (!BITBUCKET_UUID_PATTERN.test(value)) return null;
+  const bare = value.startsWith("{") ? value.slice(1, -1) : value;
+  return bare.length === 36 ? bare.toLowerCase() : null;
+}
+
+// Native successful subjects are canonical on the wire; only the request may use braces/case.
+function subjectOf(raw: unknown): GateAnswer["subject"] {
+  if (!isObject(raw)) return null;
+  if (raw.provider === "bitbucket") {
+    const { workspace_uuid, repository_uuid } = raw;
+    if (
+      Object.keys(raw).length !== 3 ||
+      !canonicalSubjectUuid(workspace_uuid) ||
+      !canonicalSubjectUuid(repository_uuid)
+    ) {
+      throw new Invalid("Bitbucket subject must contain exactly canonical UUID identity");
+    }
+    return { provider: "bitbucket", workspace_uuid, repository_uuid };
+  }
+  if (raw.provider !== "gitlab") return null;
   const { base, project_id, project_path, mr_iid } = raw;
   if (typeof base !== "string" || typeof project_path !== "string") return null;
   if (typeof project_id !== "number" || !Number.isSafeInteger(project_id) || project_id < 1) {
@@ -156,6 +182,12 @@ function answerFrom(raw: unknown): GateAnswer {
 
 // The rules that decide the exit are strict; a pass that breaks any of them is not a pass.
 function checkConsistent(a: GateAnswer): void {
+  if (
+    a.subject?.provider === "bitbucket" &&
+    a.tenant_id !== `bitbucket:workspace:${a.subject.workspace_uuid}`
+  ) {
+    throw new Invalid("Bitbucket subject belongs to another tenant");
+  }
   if ((a.state === "waiting") !== (a.result === "waiting")) {
     throw new Invalid("state and result disagree");
   }
@@ -200,8 +232,15 @@ export function canonicalBase(base: string): string | null {
 }
 
 function subjectMismatch(answer: GateAnswer, request: GateRequest): string | null {
-  // gate.v1 1.8 has request/refusal support only. Never infer a successful Bitbucket subject.
-  if (request.bitbucket != null) return "subject.bitbucket (response contract unavailable)";
+  if (request.bitbucket != null) {
+    const s = answer.subject;
+    if (s?.provider !== "bitbucket") return "subject";
+    if (s.workspace_uuid !== canonicalRequestUuid(request.bitbucket.workspace_uuid))
+      return "subject.workspace_uuid";
+    if (s.repository_uuid !== canonicalRequestUuid(request.bitbucket.repository_uuid))
+      return "subject.repository_uuid";
+    return null;
+  }
   if (request.gitlab === null) {
     // A GitHub-repo call: the repo binds it, and an answer about a GitLab project never does.
     if (answer.subject !== null) return "subject";
@@ -209,7 +248,7 @@ function subjectMismatch(answer: GateAnswer, request: GateRequest): string | nul
   }
   // GitLab-hosted: bound on the server and project ID, never the path, so a rename isn't a mix-up.
   const s = answer.subject;
-  if (s === null) return "subject";
+  if (s?.provider !== "gitlab") return "subject";
   const sent = canonicalBase(request.gitlab.base);
   if (sent === null || canonicalBase(s.base) !== sent) return "subject.base";
   if (s.project_id !== request.gitlab.project_id) return "subject.project_id";

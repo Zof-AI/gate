@@ -9,6 +9,34 @@
         ],
         "type": "string"
       },
+      "BitbucketGateSubject": {
+        "additionalProperties": false,
+        "description": "Stable subject from the verified connection and repository, never display slugs.",
+        "properties": {
+          "provider": {
+            "const": "bitbucket",
+            "title": "Provider",
+            "type": "string"
+          },
+          "repository_uuid": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Repository Uuid",
+            "type": "string"
+          },
+          "workspace_uuid": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Workspace Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "workspace_uuid",
+          "repository_uuid"
+        ],
+        "title": "BitbucketGateSubject",
+        "type": "object"
+      },
       "BitbucketRepository": {
         "additionalProperties": false,
         "description": "A Bitbucket Cloud repository (gate.v1 1.8); its Pipelines OIDC token, not this body,\nproves who is asking, and both values must equal the token's.",
@@ -582,10 +610,14 @@
                 "$ref": "#/components/schemas/GateSubject"
               },
               {
+                "$ref": "#/components/schemas/BitbucketGateSubject"
+              },
+              {
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Subject"
           },
           "tenant_id": {
             "title": "Tenant Id",
@@ -859,7 +891,7 @@
   "info": {
     "description": "gate.v1 (EVENT_SAMPLES v3.110; routes live from v3.112; long-poll and rate limits from v3.115; reasons carry the decision's own remedy and name the check from v3.119; `enforcement` on answers and refusals from v3.159; GitLab projects, `subject` and the GitLab ID token from v3.160; `ref_mismatch` from v3.164; the `unit_timeout` failure from v3.167; Bitbucket repositories and the Bitbucket Pipelines OIDC token from v3.175). Tenant, company and account come only from the caller's credential: a pipeline token, a GitLab project's ID token matched to the company's GitLab connection, or a Bitbucket Pipelines OIDC token matched to the company's Bitbucket connection. Every company's gate starts `off`: every call is `403 gate_not_enabled` until a company admin, or Zof staff, turns it on. In `observe` answers say what Zof would decide and a client doesn't block on them; a company admin turns on `enforce`. From 1.5 only a deploy-level or unavailable refusal names the mode, with the `binding` it answers; every other refusal blocks in observe too.",
     "title": "Zof Control Plane CI/CD release gate",
-    "version": "1.8"
+    "version": "1.9"
   },
   "openapi": "3.1.0",
   "paths": {

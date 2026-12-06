@@ -8,6 +8,34 @@
       ],
       "type": "string"
     },
+    "BitbucketGateSubject": {
+      "additionalProperties": false,
+      "description": "Stable subject from the verified connection and repository, never display slugs.",
+      "properties": {
+        "provider": {
+          "const": "bitbucket",
+          "title": "Provider",
+          "type": "string"
+        },
+        "repository_uuid": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Repository Uuid",
+          "type": "string"
+        },
+        "workspace_uuid": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Workspace Uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "workspace_uuid",
+        "repository_uuid"
+      ],
+      "title": "BitbucketGateSubject",
+      "type": "object"
+    },
     "Enforcement": {
       "enum": [
         "observe",
@@ -388,10 +416,14 @@
           "$ref": "#/$defs/GateSubject"
         },
         {
+          "$ref": "#/$defs/BitbucketGateSubject"
+        },
+        {
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "title": "Subject"
     },
     "tenant_id": {
       "title": "Tenant Id",
