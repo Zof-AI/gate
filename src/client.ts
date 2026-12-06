@@ -286,7 +286,11 @@ export class GateClient {
     const outage = error !== null && UNAVAILABLE_REFUSAL_CODES.includes(error.code);
     if (error !== null && !deployLevel && !outage) {
       this.callerRefused = true;
-    } else if (error?.enforcement && bindingMatches(error.binding, this.call.request)) {
+    } else if (
+      this.call.request.bitbucket == null &&
+      error?.enforcement &&
+      bindingMatches(error.binding, this.call.request)
+    ) {
       this.enforcement = error.enforcement;
     }
     this.notChecked = deployLevel || outage;

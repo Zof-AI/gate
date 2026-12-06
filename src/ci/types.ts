@@ -22,6 +22,12 @@ export interface CiContext {
   environment: string | undefined;
   /** GitLab only: what GitLab-hosted mode sends; each value undefined when the runner didn't set it. */
   gitlab?: GitlabCi;
+  bitbucket?: {
+    workspaceUuid: string | undefined;
+    repositoryUuid: string | undefined;
+    prId: string | undefined;
+    stepRunNumber: string | undefined;
+  };
 }
 
 export interface GitlabCi {

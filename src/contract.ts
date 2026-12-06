@@ -3,7 +3,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const CONTRACT = "gate.v1";
-export const CONTRACT_REVISION = "1.7";
+export const CONTRACT_REVISION = "1.8";
 
 export const PROVIDERS = [
   "github_actions",
@@ -75,6 +75,11 @@ export const ERROR_CODES = [
   "project_ambiguous",
   "claims_mismatch",
   "ref_mismatch",
+  "bitbucket_oidc_audience_mismatch",
+  "bitbucket_oidc_token_reused",
+  "bitbucket_oidc_keys_pending",
+  "bitbucket_app_token_waiting",
+  "repo_not_selected",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -128,16 +133,25 @@ export interface GatePipeline {
   run_url: string | null;
 }
 
+export const BITBUCKET_UUID_PATTERN =
+  /^(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$/;
+
+export interface BitbucketRepository {
+  workspace_uuid: string;
+  repository_uuid: string;
+}
+
 export interface GitlabProject {
   base: string;
   project_id: number;
 }
 
-/** Exactly one of `repo` (a GitHub repo, pipeline token) and `gitlab` (an ID token) is set. */
+/** Exactly one of the GitHub, GitLab or Bitbucket repository subjects is set. */
 export interface GateRequest {
   schema_version: typeof SCHEMA_VERSION;
   repo: string | null;
   gitlab: GitlabProject | null;
+  bitbucket?: BitbucketRepository | null;
   commit_sha: string;
   ref: string | null;
   pull_request: number | null;
@@ -203,6 +217,7 @@ export interface GateSubject {
 export interface GateBinding {
   repo: string | null;
   gitlab: GitlabProject | null;
+  bitbucket?: BitbucketRepository | null;
   commit_sha: string;
   environment: string;
 }

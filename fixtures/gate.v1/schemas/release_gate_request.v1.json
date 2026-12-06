@@ -1,5 +1,27 @@
 {
   "$defs": {
+    "BitbucketRepository": {
+      "additionalProperties": false,
+      "description": "A Bitbucket Cloud repository (gate.v1 1.8); its Pipelines OIDC token, not this body,\nproves who is asking, and both values must equal the token's.",
+      "properties": {
+        "repository_uuid": {
+          "pattern": "^(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$",
+          "title": "Repository Uuid",
+          "type": "string"
+        },
+        "workspace_uuid": {
+          "pattern": "^(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$",
+          "title": "Workspace Uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_uuid",
+        "repository_uuid"
+      ],
+      "title": "BitbucketRepository",
+      "type": "object"
+    },
     "GatePipeline": {
       "additionalProperties": false,
       "properties": {
@@ -94,8 +116,17 @@
   "oneOf": [
     {
       "not": {
-        "required": [
-          "gitlab"
+        "anyOf": [
+          {
+            "required": [
+              "gitlab"
+            ]
+          },
+          {
+            "required": [
+              "bitbucket"
+            ]
+          }
         ]
       },
       "required": [
@@ -104,16 +135,47 @@
     },
     {
       "not": {
-        "required": [
-          "repo"
+        "anyOf": [
+          {
+            "required": [
+              "repo"
+            ]
+          },
+          {
+            "required": [
+              "bitbucket"
+            ]
+          }
         ]
       },
       "required": [
         "gitlab"
       ]
+    },
+    {
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "repo"
+            ]
+          },
+          {
+            "required": [
+              "gitlab"
+            ]
+          }
+        ]
+      },
+      "required": [
+        "bitbucket"
+      ]
     }
   ],
   "properties": {
+    "bitbucket": {
+      "$ref": "#/$defs/BitbucketRepository"
+    },
     "break_glass_reason": {
       "anyOf": [
         {

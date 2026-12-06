@@ -57,7 +57,7 @@ describe("gate.v1 contract copy", () => {
       const text = readFileSync(new URL(`../fixtures/gate.v1/${path}`, import.meta.url));
       expect(createHash("sha256").update(text).digest("hex"), path).toBe(sha256);
     }
-    expect(Object.keys(manifest.files)).toHaveLength(14);
+    expect(Object.keys(manifest.files)).toHaveLength(15);
   });
 
   it("is the schema version and contract revision this client speaks", () => {
@@ -113,6 +113,7 @@ describe("CP-1 fixtures", () => {
     "release-gate-request",
     "release-gate-request-break-glass",
     "release-gate-request-gitlab",
+    "release-gate-request-bitbucket",
   ])("%s is valid by the request schema", (name) => {
     const validate = ajv().compile(requestSchema);
     expect(validate(fixture(name)), JSON.stringify(validate.errors)).toBe(true);

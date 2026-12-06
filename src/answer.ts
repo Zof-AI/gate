@@ -200,6 +200,8 @@ export function canonicalBase(base: string): string | null {
 }
 
 function subjectMismatch(answer: GateAnswer, request: GateRequest): string | null {
+  // gate.v1 1.8 has request/refusal support only. Never infer a successful Bitbucket subject.
+  if (request.bitbucket != null) return "subject.bitbucket (response contract unavailable)";
   if (request.gitlab === null) {
     // A GitHub-repo call: the repo binds it, and an answer about a GitLab project never does.
     if (answer.subject !== null) return "subject";
@@ -232,7 +234,7 @@ export function mismatch(
 /** A binding that isn't exactly the documented shape is no binding: it can name no mode. */
 function bindingOf(raw: unknown): GateBinding | null {
   if (!isObject(raw)) return null;
-  const { repo, gitlab, commit_sha, environment } = raw;
+  const { repo, gitlab, bitbucket, commit_sha, environment } = raw;
   if (typeof commit_sha !== "string" || typeof environment !== "string") return null;
   if (repo !== undefined && typeof repo !== "string") return null;
   let project: GateBinding["gitlab"] = null;
@@ -242,8 +244,28 @@ function bindingOf(raw: unknown): GateBinding | null {
     if (typeof base !== "string" || typeof project_id !== "number") return null;
     project = { base, project_id };
   }
-  if ((repo === undefined) === (project === null)) return null;
-  return { repo: repo ?? null, gitlab: project, commit_sha, environment };
+  let repository: GateBinding["bitbucket"] = null;
+  if (bitbucket !== undefined) {
+    if (
+      !isObject(bitbucket) ||
+      typeof bitbucket.workspace_uuid !== "string" ||
+      typeof bitbucket.repository_uuid !== "string"
+    )
+      return null;
+    repository = {
+      workspace_uuid: bitbucket.workspace_uuid,
+      repository_uuid: bitbucket.repository_uuid,
+    };
+  }
+  if (Number(repo !== undefined) + Number(project !== null) + Number(repository !== null) !== 1)
+    return null;
+  return {
+    repo: repo ?? null,
+    gitlab: project,
+    ...(repository === null ? {} : { bitbucket: repository }),
+    commit_sha,
+    environment,
+  };
 }
 
 export function parseError(raw: unknown): GateError | null {
@@ -258,11 +280,17 @@ export function parseError(raw: unknown): GateError | null {
 export function bindingMatches(binding: GateBinding | null, request: GateRequest): boolean {
   if (binding === null) return false;
   const sameSubject =
-    request.gitlab === null
-      ? binding.gitlab === null && binding.repo === request.repo
-      : binding.repo === null &&
-        binding.gitlab?.base === request.gitlab.base &&
-        binding.gitlab.project_id === request.gitlab.project_id;
+    request.bitbucket != null
+      ? binding.repo === null &&
+        binding.gitlab === null &&
+        binding.bitbucket?.workspace_uuid === request.bitbucket.workspace_uuid &&
+        binding.bitbucket.repository_uuid === request.bitbucket.repository_uuid
+      : binding.bitbucket == null &&
+        (request.gitlab === null
+          ? binding.gitlab === null && binding.repo === request.repo
+          : binding.repo === null &&
+            binding.gitlab?.base === request.gitlab.base &&
+            binding.gitlab.project_id === request.gitlab.project_id);
   return (
     sameSubject &&
     binding.commit_sha === request.commit_sha &&

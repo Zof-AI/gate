@@ -1,3 +1,7 @@
+> Bitbucket source preparation is unreleased and incomplete. Do not publish this branch as
+> 1.2.0 or 1.3.0. The native successful-answer contract, Forge proof and real runner acceptance
+> are still pending. Existing release instructions below describe the prior 1.2.0 release.
+
 # Release: 1.2.0
 
 This source prepares one version for npm, the Action and the container. It does not publish

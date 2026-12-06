@@ -128,6 +128,12 @@ describe("Bitbucket Pipelines", () => {
       job: "{9f8e7d6c-0000-4000-8000-000000000002}",
       runUrl: "https://bitbucket.org/example-team/shop/pipelines/results/321",
       environment: "Production",
+      bitbucket: {
+        workspaceUuid: undefined,
+        repositoryUuid: undefined,
+        prId: "12",
+        stepRunNumber: undefined,
+      },
     });
   });
 
