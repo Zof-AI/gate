@@ -1,6 +1,15 @@
-> Bitbucket source preparation is unreleased and incomplete. Do not publish this branch as
-> 1.2.0 or 1.3.0. The reviewed answer reader does not enable a server producer; Forge authority wiring and
-> real runner acceptance are still pending. Existing release instructions below describe the prior 1.2.0 release.
+> This source prepares 1.3.0 with `zof-gate pr`. Paired producer/client review, matched runtime
+> and actual Bitbucket PR/Pipelines acceptance remain required before publication. No tag,
+> npm version, image or protected alias is published by this branch. Native deployment support
+> remains separate. The instructions below record the prior 1.2.0 release process.
+
+## Candidate 1.3.0
+
+Use the unchanged protected release workflow with `version=1.3.0`, `publish=false` only after
+the reviewed source is on main. Keep the exact candidate source, tarball hash and checks.
+Actual publication uses the existing trusted publisher and owner review after the matching
+PR producer and real runner acceptance are bound. Do not republish 1.2.0, move immutable tags,
+or present a source test or missing-decision refusal as end-to-end PR/CI acceptance.
 
 # Release: 1.2.0
 

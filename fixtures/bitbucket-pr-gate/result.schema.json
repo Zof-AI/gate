@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "provider",
+    "action",
+    "environment",
+    "subject",
+    "pipeline",
+    "change_id",
+    "source_revision",
+    "state",
+    "result",
+    "verdict",
+    "reason",
+    "decision_id",
+    "inputs_hash",
+    "answered_at",
+    "valid_until",
+    "poll_after_seconds",
+    "execution_authorized"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bitbucket_pr_gate/1"
+    },
+    "provider": {
+      "const": "bitbucket"
+    },
+    "action": {
+      "const": "merge"
+    },
+    "environment": {
+      "type": "null"
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_uuid",
+        "repository_uuid",
+        "pull_request",
+        "commit_sha"
+      ],
+      "properties": {
+        "workspace_uuid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repository_uuid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "pull_request": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pipeline_uuid",
+        "step_uuid"
+      ],
+      "properties": {
+        "pipeline_uuid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "step_uuid": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "change_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "source_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "state": {
+      "enum": [
+        "waiting",
+        "final"
+      ]
+    },
+    "result": {
+      "enum": [
+        "waiting",
+        "pass",
+        "fail"
+      ]
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "enum": [
+            "allow",
+            "deny",
+            "require_evidence",
+            "require_approval",
+            "limit",
+            "canary",
+            "rollback",
+            "remediate"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "enum": [
+        "decision_pending",
+        "decision_allow",
+        "decision_requires_evidence",
+        "decision_requires_approval",
+        "decision_blocked"
+      ]
+    },
+    "decision_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "inputs_hash": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "answered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "valid_until": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "poll_after_seconds": {
+      "anyOf": [
+        {
+          "const": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "execution_authorized": {
+      "const": false
+    }
+  }
+}

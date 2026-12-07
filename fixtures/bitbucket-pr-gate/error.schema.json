@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "code"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bitbucket_pr_gate_error/1"
+    },
+    "code": {
+      "enum": [
+        "unauthorized",
+        "token_expired",
+        "gate_not_enabled",
+        "company_unbound",
+        "oidc_invalid",
+        "oidc_issuer_mismatch",
+        "bitbucket_oidc_audience_mismatch",
+        "bitbucket_oidc_token_reused",
+        "bitbucket_oidc_keys_pending",
+        "source_disabled",
+        "repo_not_selected",
+        "claims_mismatch",
+        "commit_unknown",
+        "commit_ambiguous",
+        "idempotency_conflict",
+        "payload_too_large",
+        "idempotency_key_required",
+        "invalid_body",
+        "rate_limited",
+        "unavailable",
+        "policy_lagging",
+        "verification_unavailable"
+      ]
+    }
+  }
+}

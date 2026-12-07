@@ -5,7 +5,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 // src/cli.ts
-import { parseArgs } from "node:util";
+import { parseArgs as parseArgs2 } from "node:util";
 
 // src/ci/types.ts
 function nonEmpty(value) {
@@ -998,6 +998,133 @@ var GateClient = class {
   }
 };
 
+// src/pr.ts
+import { createHash as createHash2 } from "node:crypto";
+import { parseArgs } from "node:util";
+
+// src/pr-protocol.ts
+var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+var SHA = /^[0-9a-f]{40}$/;
+var HASH = /^sha256:[0-9a-f]{64}$/;
+function normalizedUuid(value) {
+  if (value === void 0) return null;
+  const bare = value.startsWith("{") && value.endsWith("}") ? value.slice(1, -1) : value;
+  const normalized = bare.toLowerCase();
+  return UUID2.test(normalized) ? normalized : null;
+}
+function exactObject(value, keys) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+function positive(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function timestamp(value) {
+  if (typeof value !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(
+    value
+  );
+  if (m === null || !Number.isFinite(Date.parse(value))) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return month >= 1 && month <= 12 && day >= 1 && day <= (days[month - 1] ?? 0) && Number(m[4]) <= 23 && Number(m[5]) <= 59 && Number(m[6]) <= 59;
+}
+function requestFromEnvironment(env) {
+  const workspace = normalizedUuid(env.BITBUCKET_WORKSPACE_UUID);
+  const repository = normalizedUuid(env.BITBUCKET_REPO_UUID);
+  const pipeline = normalizedUuid(env.BITBUCKET_PIPELINE_UUID);
+  const step = normalizedUuid(env.BITBUCKET_STEP_UUID);
+  const pr = env.BITBUCKET_PR_ID ?? "";
+  const commit = env.BITBUCKET_COMMIT ?? "";
+  if (workspace === null || repository === null || pipeline === null || step === null || !/^[1-9]\d*$/.test(pr) || !positive(Number(pr)) || !SHA.test(commit))
+    return null;
+  return {
+    schema_version: "bitbucket_pr_gate_request/1",
+    provider: "bitbucket",
+    subject: {
+      workspace_uuid: workspace,
+      repository_uuid: repository,
+      pull_request: Number(pr),
+      commit_sha: commit
+    },
+    pipeline: { pipeline_uuid: pipeline, step_uuid: step }
+  };
+}
+var ANSWER_KEYS = [
+  "schema_version",
+  "provider",
+  "action",
+  "environment",
+  "subject",
+  "pipeline",
+  "change_id",
+  "source_revision",
+  "state",
+  "result",
+  "verdict",
+  "reason",
+  "decision_id",
+  "inputs_hash",
+  "answered_at",
+  "valid_until",
+  "poll_after_seconds",
+  "execution_authorized"
+];
+function parsePrAnswer(value, request, now) {
+  if (!exactObject(value, ANSWER_KEYS) || value.schema_version !== "bitbucket_pr_gate/1" || value.provider !== "bitbucket" || value.action !== "merge" || value.environment !== null || value.execution_authorized !== false || !positive(value.source_revision) || typeof value.change_id !== "string" || !UUID2.test(value.change_id) || !timestamp(value.answered_at) || value.valid_until !== null && !timestamp(value.valid_until))
+    return null;
+  if (!exactObject(value.subject, Object.keys(request.subject)) || !Object.entries(request.subject).every(
+    ([key, item]) => value.subject[key] === item
+  ) || !exactObject(value.pipeline, Object.keys(request.pipeline)) || !Object.entries(request.pipeline).every(
+    ([key, item]) => value.pipeline[key] === item
+  ))
+    return null;
+  const stored = typeof value.decision_id === "string" && value.decision_id.length >= 1 && value.decision_id.length <= 128 && typeof value.inputs_hash === "string" && HASH.test(value.inputs_hash);
+  if (value.state === "final" && value.result === "pass") {
+    if (!stored || value.verdict !== "allow" || value.reason !== "decision_allow" || value.poll_after_seconds !== null || typeof value.valid_until !== "string" || Date.parse(value.valid_until) <= Date.parse(value.answered_at) || Date.parse(value.valid_until) <= now)
+      return null;
+  } else if (value.state === "waiting" && value.result === "waiting" && value.poll_after_seconds === 2) {
+    if (value.verdict === null) {
+      if (value.reason !== "decision_pending" || value.decision_id !== null || value.inputs_hash !== null || value.valid_until !== null)
+        return null;
+    } else if (!stored || !(value.verdict === "require_evidence" && value.reason === "decision_requires_evidence" || value.verdict === "require_approval" && value.reason === "decision_requires_approval"))
+      return null;
+  } else if (value.state === "final" && value.result === "fail" && value.poll_after_seconds === null) {
+    if (!stored || value.reason !== "decision_blocked" || typeof value.verdict !== "string" || !["deny", "limit", "canary", "rollback", "remediate"].includes(value.verdict))
+      return null;
+  } else return null;
+  return value;
+}
+var ERROR_CODES = /* @__PURE__ */ new Set([
+  "unauthorized",
+  "token_expired",
+  "gate_not_enabled",
+  "company_unbound",
+  "oidc_invalid",
+  "oidc_issuer_mismatch",
+  "bitbucket_oidc_audience_mismatch",
+  "bitbucket_oidc_token_reused",
+  "bitbucket_oidc_keys_pending",
+  "source_disabled",
+  "repo_not_selected",
+  "claims_mismatch",
+  "commit_unknown",
+  "commit_ambiguous",
+  "idempotency_conflict",
+  "payload_too_large",
+  "idempotency_key_required",
+  "invalid_body",
+  "rate_limited",
+  "unavailable",
+  "policy_lagging",
+  "verification_unavailable"
+]);
+function parsePrError(value) {
+  return exactObject(value, ["schema_version", "code"]) && value.schema_version === "bitbucket_pr_gate_error/1" && typeof value.code === "string" && ERROR_CODES.has(value.code) ? value.code : null;
+}
+
 // src/redact.ts
 var ZOF_TOKEN = /(zgt|zbg|zdt|zct)_[A-Za-z0-9_-]+/g;
 var JWT = /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
@@ -1029,7 +1156,210 @@ function createLogger(write2, secrets) {
 }
 
 // src/version.ts
-var VERSION = "1.2.0";
+var VERSION = "1.3.0";
+
+// src/pr.ts
+var PR_USAGE = `Usage: zof-gate pr [--max-wait <seconds>] [--no-wait] [--json] [--api-url <https-url>]
+
+Checks the current Bitbucket pull request MERGE decision. Only a current policy pass exits 0.
+Uses BITBUCKET_STEP_OIDC_TOKEN and workspace/repository/pipeline/step UUIDs, PR ID and commit from Pipelines.
+No deployment environment, merge execution, break-glass or observe-mode override.
+Wait defaults to 60 seconds, bounded 1-300. Existing zof-gate deployment commands are unchanged.`;
+var RESPONSE_MAX = 16384;
+async function boundedText(response) {
+  const length = response.headers.get("Content-Length");
+  if (length !== null && /^\d+$/.test(length) && Number(length) > RESPONSE_MAX) {
+    void response.body?.cancel().catch(() => {
+    });
+    throw new Error("oversized");
+  }
+  if (response.body === void 0 || response.body === null) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > RESPONSE_MAX) throw new Error("oversized");
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (; ; ) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > RESPONSE_MAX) {
+        void reader.cancel().catch(() => {
+        });
+        throw new Error("oversized");
+      }
+      chunks.push(chunk.value);
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+  } finally {
+    reader.releaseLock();
+  }
+}
+function apiOrigin(value) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return null;
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+function parsePrArgs(argv) {
+  return parseArgs({
+    args: [...argv],
+    strict: true,
+    allowPositionals: false,
+    options: {
+      help: { type: "boolean" },
+      json: { type: "boolean" },
+      "no-wait": { type: "boolean" },
+      "max-wait": { type: "string" },
+      "api-url": { type: "string" }
+    }
+  });
+}
+async function runPr(argv, env, io, deps) {
+  const token = env.BITBUCKET_STEP_OIDC_TOKEN ?? "";
+  const secrets = [
+    token,
+    env.ZOF_GATE_TOKEN ?? "",
+    env.ZOF_ID_TOKEN ?? "",
+    env.ZOF_BREAK_GLASS_TOKEN ?? ""
+  ];
+  const log = createLogger(io.stderr, secrets);
+  const out = createLogger(io.stdout, secrets);
+  let options;
+  try {
+    options = parsePrArgs(argv).values;
+  } catch {
+    log.line("Invalid PR command arguments. Run zof-gate pr --help.");
+    return Exit.Usage;
+  }
+  if (options.help) {
+    out.line(PR_USAGE);
+    return Exit.Pass;
+  }
+  const seconds = options["max-wait"] ?? "60";
+  const api = apiOrigin(
+    options["api-url"] ?? (env.ZOF_API_URL?.trim() || "https://control.zof.ai")
+  );
+  const request = requestFromEnvironment(env);
+  if (!/^[1-9]\d*$/.test(seconds) || Number(seconds) > 300 || api === null || request === null || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+    log.line("Missing or invalid Bitbucket PR identity, OIDC token, URL or wait limit.");
+    return Exit.Usage;
+  }
+  const body = JSON.stringify(request);
+  const key = `bitbucket-pr:${createHash2("sha256").update(body).digest("hex")}`;
+  const deadline = deps.now() + Number(seconds) * 1e3;
+  let lastExit = Exit.Unavailable;
+  let stopped = false;
+  const totalTimer = setTimeout(() => {
+    stopped = true;
+  }, Number(seconds) * 1e3);
+  try {
+    for (; ; ) {
+      const remaining = deadline - deps.now();
+      if (stopped || remaining <= 0) {
+        log.line(
+          lastExit === Exit.Blocked ? "PR decision is still waiting." : "PR check unavailable."
+        );
+        return lastExit;
+      }
+      const controller = new AbortController();
+      let timer;
+      let response;
+      let raw;
+      try {
+        const operation = async () => {
+          const reply = await deps.fetch(`${api}/v1/gate/pr-checks`, {
+            method: "POST",
+            redirect: "error",
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "Idempotency-Key": key,
+              "User-Agent": `zof-gate/${VERSION}`
+            },
+            body
+          });
+          return { response: reply, text: await boundedText(reply) };
+        };
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(
+            () => {
+              controller.abort();
+              reject(new Error("timeout"));
+            },
+            Math.min(1e4, remaining)
+          );
+        });
+        const received = await Promise.race([operation(), timeout]);
+        response = received.response;
+        raw = JSON.parse(received.text);
+      } catch {
+        controller.abort();
+        log.line("PR check unavailable: invalid response or request did not complete.");
+        return Exit.Unavailable;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (stopped || deps.now() >= deadline) return Exit.Unavailable;
+      let waitMs = 2e3;
+      if (response.status === 200) {
+        const answer = parsePrAnswer(raw, request, deps.now());
+        if (answer === null) {
+          log.line("PR check unavailable: invalid or expired answer.");
+          return Exit.Unavailable;
+        }
+        if (answer.state === "final" || options["no-wait"]) {
+          if (options.json) out.line(JSON.stringify(answer));
+          else
+            out.line(
+              answer.result === "pass" ? "PR policy passed. No merge or deployment was executed." : `PR policy: ${answer.reason}.`
+            );
+          return answer.result === "pass" ? Exit.Pass : Exit.Blocked;
+        }
+        lastExit = Exit.Blocked;
+      } else {
+        const code = parsePrError(raw);
+        if (code === null) {
+          log.line("PR check unavailable: invalid error response.");
+          return Exit.Unavailable;
+        }
+        if (response.status === 429 || response.status >= 500 && response.status <= 599) {
+          lastExit = Exit.Unavailable;
+          waitMs = Math.max(
+            2e3,
+            retryAfterMs(response.headers.get("Retry-After"), deps.now()) ?? 0
+          );
+        } else {
+          log.line(`PR check refused: ${code}.`);
+          if (response.status === 401 || response.status === 403) return Exit.Token;
+          if ([404, 409, 413, 422].includes(response.status))
+            return code === "commit_unknown" ? Exit.Blocked : Exit.Usage;
+          return Exit.Unavailable;
+        }
+      }
+      const left = deadline - deps.now();
+      if (waitMs >= left) {
+        log.line(
+          lastExit === Exit.Blocked ? "PR decision is still waiting." : "PR check unavailable."
+        );
+        return lastExit;
+      }
+      await deps.sleep(waitMs);
+    }
+  } finally {
+    clearTimeout(totalTimer);
+  }
+}
 
 // src/cli.ts
 var DEFAULT_MAX_WAIT_MINUTES = 10;
@@ -1077,6 +1407,7 @@ function apiUrl(value) {
   return url.toString().replace(/\/+$/, "");
 }
 async function main(argv, env, io, deps) {
+  if (argv[0] === "pr") return runPr(argv.slice(1), env, io, deps);
   const secrets = [
     env.ZOF_GATE_TOKEN ?? "",
     env.ZOF_ID_TOKEN ?? "",
@@ -1250,7 +1581,7 @@ async function main(argv, env, io, deps) {
   return outcome.exit;
 }
 function parse(argv) {
-  return parseArgs({
+  return parseArgs2({
     args: [...argv],
     strict: true,
     allowPositionals: false,

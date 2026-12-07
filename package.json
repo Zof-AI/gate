@@ -1,6 +1,6 @@
 {
   "name": "@zof-ai/gate",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": false,
   "description": "Zof release gate client: block a CI/CD deploy on the Zof Control Plane's decision.",
   "license": "Apache-2.0",
