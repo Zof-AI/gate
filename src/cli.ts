@@ -42,7 +42,7 @@ Asks Zof whether this commit may deploy to this environment. Exit 0 only on a pa
 
 Options:
   --environment <name>   target environment (required unless the CI provides one)
-  --repo <owner/name>    the GitHub repo (required outside GitHub Actions, unless GitLab-hosted)
+  --repo <owner/name>    the GitHub repo (omit for native GitLab or Bitbucket)
   --commit <sha>         the full commit SHA
   --ref <ref>            the git ref, display only
   --pr <number>          pick a pull request when two share the commit
@@ -56,8 +56,8 @@ Options:
 
 Environment: ZOF_GATE_TOKEN (required with --repo), ZOF_ID_TOKEN (GitLab CI id_tokens: gates
 the GitLab project itself), ZOF_BREAK_GLASS_TOKEN, ZOF_API_URL.
-BITBUCKET_STEP_OIDC_TOKEN selects draft Bitbucket mode without --repo; requires workspace/repo UUIDs.
-Bitbucket success responses are unavailable until its server response contract is defined.
+BITBUCKET_STEP_OIDC_TOKEN selects unreleased native Bitbucket mode without --repo; requires workspace/repo UUIDs.
+The Bitbucket answer reader is implemented; server integration and real runner acceptance remain pending.
 Exit codes: 0 pass, 1 blocked, 2 usage or configuration, 3 Zof unavailable, 4 token.`;
 
 // An unset or blank value means the default; a set one must be https (http only for localhost).
