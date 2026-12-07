@@ -1,17 +1,30 @@
-> This source prepares 1.3.0 with `zof-gate pr`. Paired producer/client review, matched runtime
-> and actual Bitbucket PR/Pipelines acceptance remain required before publication. No tag,
-> npm version, image or protected alias is published by this branch. Native deployment support
-> remains separate. The instructions below record the prior 1.2.0 release process.
+# Release preparation: 1.3.0
 
-## Candidate 1.3.0
+Version 1.3.0 adds `zof-gate pr`; native Bitbucket deployment support remains separate.
+Source approval and candidate checks do not establish publication or live PR/CI acceptance.
 
-Use the unchanged protected release workflow with `version=1.3.0`, `publish=false` only after
-the reviewed source is on main. Keep the exact candidate source, tarball hash and checks.
-Actual publication uses the existing trusted publisher and owner review after the matching
-PR producer and real runner acceptance are bound. Do not republish 1.2.0, move immutable tags,
-or present a source test or missing-decision refusal as end-to-end PR/CI acceptance.
+1. Merge the reviewed producer and client sources, and qualify the candidate with the unchanged
+   protected workflow: `version=1.3.0`, `publish=false`. Retain its source SHA, tarball hash and checks.
+2. Establish the matching deployed PR producer and its authorized company/workspace connection,
+   repository selection, current source analysis, policy and evidence. Confirm the actual pipeline
+   test setup is ready; a missing-decision refusal alone is not end-to-end acceptance.
+3. Under the existing publication authorization and protected `release` approval, run the workflow
+   with `version=1.3.0`, `publish=true`. Verify the resulting registry bytes, provenance, image and tags.
+   The workflow qualifies its exact current source again before publishing. A prior candidate result
+   must not be attributed to changed source or a different tarball.
+4. Run the real Bitbucket PR pipeline using the exact **published** package. Bind the actual current
+   PR head, authenticated identity, stored decision, evidence and exit status, including legitimate
+   pass and refusal behavior. Declare end-to-end readiness only after this acceptance succeeds.
 
-# Release: 1.2.0
+Published-artifact acceptance necessarily follows publication. If it fails, report the released
+version and incomplete acceptance separately, preserve the failure and prepare a normal corrective
+release. Never republish 1.2.0 or 1.3.0, move immutable tags, weaken checks or substitute a local
+fixture for the real runner. Protected major-alias promotion retains the owner step below.
+
+## Prior release: 1.2.0
+
+The following records the prior release and its existing publication machinery. Use the 1.3.0
+sequence above for this release; do not treat historical version pins as the new candidate.
 
 This source prepares one version for npm, the Action and the container. It does not publish
 a package, create tags, enable a gate or change account settings.

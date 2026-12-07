@@ -4,9 +4,10 @@
 decision: one step and one secret ask Zof whether this commit may go to this environment, and the
 job passes or fails on the answer.
 
-This source prepares **1.3.0**, including a separate Bitbucket PR command. It is not yet published
-or verified against the live producer. The prior release is `1.2.0`: npm `@zof-ai/gate@1.2.0`, Action tags `v1.2.0`/`v1`, and image
-tags `1.2.0`/`1.2`/`1`. See [RELEASE.md](RELEASE.md) for how releases are made.
+Source version **1.3.0** adds a separate Bitbucket PR command. A source version does not
+establish package availability or live backend support. Check the published registry version
+and release notes before installing; see [RELEASE.md](RELEASE.md) for the publication and
+end-to-end validation sequence. The GitHub/GitLab examples below retain their existing 1.2.0 pins.
 
 ## Embedding the command
 
@@ -165,7 +166,7 @@ the copy is edited or drifts from the schema version this client speaks.
 
 Apache-2.0. See [LICENSE](LICENSE).
 
-## Bitbucket PR checks (1.3.0 candidate, unreleased)
+## Bitbucket PR checks (1.3.0)
 
 `zof-gate pr` checks the current policy decision for a pull request's **merge** action.
 It never merges a PR or authorizes a deployment. It requires the matching deployed
@@ -179,7 +180,7 @@ If the runner does not supply `BITBUCKET_WORKSPACE_UUID`, configure the actual p
 UUID as a repository variable; the server checks it against the signed identity. Do not put
 the token in arguments or print it. UUID braces and case are normalized; commit SHA is exact.
 
-After publication and real runner acceptance, the pinned command is
+For published-artifact runner validation and subsequent use, the pinned command is
 `npx --yes @zof-ai/gate@1.3.0 pr --max-wait 60`. `--max-wait` is **seconds** for this command,
 bounded 1–300. `--no-wait`, `--json` and the existing `--api-url` override are supported.
 Deployment arguments such as `--environment`, `--repo` and `--break-glass` are rejected.
@@ -193,7 +194,8 @@ No package, Pipelines enforcement or production acceptance is claimed by this so
 ## Bitbucket native deployment preparation (unreleased)
 
 This source contains a request/refusal and reviewed answer-contract reader for gate.v1 1.9. It is **not working
-native Bitbucket deployment support** and is not a published 1.3.0 release. With a Pipelines
+native Bitbucket deployment support**. Publishing the PR command does not enable native
+deployment support. With a Pipelines
 `oidc: true` step and no `--repo`, it sends `BITBUCKET_STEP_OIDC_TOKEN` as the bearer, and
 `BITBUCKET_WORKSPACE_UUID` / `BITBUCKET_REPO_UUID` as the subject. `BITBUCKET_PR_ID` selects
 the pull request; `BITBUCKET_STEP_RUN_NUMBER` separates step attempts. Invalid identifiers
