@@ -15,6 +15,7 @@ import { requestBody } from "./request.js";
 export interface HttpResponse {
   status: number;
   headers: { get(name: string): string | null };
+  body?: ReadableStream<Uint8Array> | null;
   text(): Promise<string>;
 }
 

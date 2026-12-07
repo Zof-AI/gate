@@ -3,6 +3,7 @@ import { type CiIo, detectCi, type Env } from "./ci/index.js";
 import { GateClient, type GateDeps } from "./client.js";
 import type { GateAnswer, GateRequest } from "./contract.js";
 import { Exit, type ExitCode } from "./exit.js";
+import { runPr } from "./pr.js";
 import { createLogger } from "./redact.js";
 import { finalLines, headline, OBSERVE_NOTE, observedLines, waitingLines } from "./render.js";
 import { buildRequest, type Mode } from "./request.js";
@@ -83,6 +84,7 @@ export async function main(
   io: CliIo,
   deps: GateDeps,
 ): Promise<ExitCode> {
+  if (argv[0] === "pr") return runPr(argv.slice(1), env, io, deps);
   const secrets = [
     env.ZOF_GATE_TOKEN ?? "",
     env.ZOF_ID_TOKEN ?? "",
